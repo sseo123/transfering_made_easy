@@ -1,0 +1,7 @@
+# Saved answers from assist.org (re-downloaded when needed)
+.cache/
+# Python's own scratch files
+__pycache__/
+*.pyc
+# Plans exported with --json
+plan.json
