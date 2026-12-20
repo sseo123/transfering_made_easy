@@ -1,7 +1,19 @@
 # Saved answers from assist.org (re-downloaded when needed)
 .cache/
-# Python's own scratch files
+api/.cache/
+
+# Python
 __pycache__/
 *.pyc
+api/.venv/
+
 # Plans exported with --json
 plan.json
+
+# Web app
+web/node_modules/
+web/.next/
+web/.env
+web/.env.local
+web/prisma/*.db
+web/prisma/*.db-journal
