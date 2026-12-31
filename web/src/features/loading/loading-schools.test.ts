@@ -8,7 +8,7 @@ const names = new Map([[79, "UC Berkeley"], [117, "UC Los Angeles"], [89, "UC Da
 function schools(states: Download["state"][] | null, finished = false) {
   const downloads =
     states?.map((state, index) => ({ ...targets[index], state, message: "", can_retry: false })) ?? null;
-  return loadingSchools(targets.slice(0, states?.length ?? 3), { downloads, finished, names });
+  return loadingSchools(targets.slice(0, states?.length ?? 3), { downloads, reported: Boolean(states), finished, names });
 }
 
 describe("loadingSchools", () => {
@@ -21,9 +21,9 @@ describe("loadingSchools", () => {
     expect(schools(null, true).map(({ state }) => state)).toEqual(["ready", "ready", "ready"]);
   });
 
-  it("numbers a school until its name is known", () => {
-    const [, second] = loadingSchools(targets, { downloads: null, finished: false, names: new Map() });
-    expect(second.name).toBe("University 2");
+  it("numbers a school until its name is known, and waits until the API answers", () => {
+    const [, second] = loadingSchools(targets, { downloads: null, reported: true, finished: false, names: new Map() });
+    expect(second).toMatchObject({ name: "University 2", state: "waiting" });
   });
 });
 
@@ -38,6 +38,8 @@ describe("the words", () => {
   it("don't count a single school", () => {
     expect(readyCount(schools(["downloading"]))).toBe("Getting the agreement");
     expect(readyCount(schools(["ready"]))).toBe("Agreement ready");
+    expect(progressSentence(schools(["downloading"]))).toBe("Getting UC Berkeley.");
+    expect(progressSentence(schools(["failed"]))).toBe("Couldn't get UC Berkeley.");
   });
 
   it("say the student is first only when the API reported a new download", () => {

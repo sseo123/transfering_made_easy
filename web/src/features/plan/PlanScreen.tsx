@@ -39,11 +39,11 @@ function PlanProblem({ message, inputs, onRetry }: { message: string; inputs?: P
 
 function RequestedPlan({ inputs }: { inputs: PlanInputs }) {
   const router = useRouter();
-  const { plan, downloads, problem, retry } = usePlanRequest(inputs);
+  const { plan, downloads, reported, problem, retry } = usePlanRequest(inputs);
   const stage = useLoadingStage(Boolean(plan));
   const loading = stage === "lines" || (stage === "merging" && Boolean(plan));
   const names = useSchoolNames(inputs, loading || Boolean(downloads?.some(({ state }) => state !== "ready")));
-  const schools = loadingSchools(inputs.targets, { downloads, finished: Boolean(plan), names });
+  const schools = loadingSchools(inputs.targets, { downloads, reported, finished: Boolean(plan), names });
 
   useEffect(() => {
     if (plan) rememberLastPlan(inputs);
@@ -65,7 +65,7 @@ function RequestedPlan({ inputs }: { inputs: PlanInputs }) {
       {loading && (
         <LoadingScreen
           schools={schools}
-          reported={downloads !== null}
+          reported={reported}
           merging={stage === "merging"}
           editHref={searchHref(inputs)}
           onRetry={retry}

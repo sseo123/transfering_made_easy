@@ -1,9 +1,9 @@
 import { checkDownloads, RequestError, startDownloads, type Download } from "@/lib/api";
 import type { PlanInputs, PlanTarget } from "@/lib/plan-address";
 
-const CHECK_EVERY_MS = 700;
+const CHECK_EVERY_MS = 500;
 /** Checks that may fail in a row, so a short network drop or an API restart doesn't end the wait. */
-const MISSES_ALLOWED = 8;
+const MISSES_ALLOWED = 12;
 
 type Options = {
   /** Start (or retry) only this school. The others are followed as they are. */

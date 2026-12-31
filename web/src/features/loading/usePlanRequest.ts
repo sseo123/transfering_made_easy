@@ -8,14 +8,18 @@ import { followDownloads } from "./follow-downloads";
 
 type Progress = {
   inputs: PlanInputs;
-  /** Null until the API answers, and for good when it can't report on each school. */
+  /** Null until the API answers. */
   downloads: Download[] | null;
+  /** False once an older API turns out not to report on each school. */
+  reported: boolean;
   plan: PlanData | null;
   /** Something that stops the whole plan. One school failing is in `downloads` instead. */
   problem: string;
 };
 
-const nothingYet = (inputs: PlanInputs): Progress => ({ inputs, downloads: null, plan: null, problem: "" });
+const nothingYet = (inputs: PlanInputs): Progress => ({
+  inputs, downloads: null, reported: true, plan: null, problem: "",
+});
 
 const same = (a: PlanTarget, b: PlanTarget) => a.university_id === b.university_id && a.major_key === b.major_key;
 
@@ -39,6 +43,7 @@ export function usePlanRequest(inputs: PlanInputs) {
         onChange: (next) => update({ downloads: next }),
         signal: stop.signal,
       });
+      if (!downloads) update({ reported: false });
       // A failed school waits for the student to retry it or go on without it.
       if (stop.signal.aborted || downloads?.some(({ state }) => state === "failed")) return;
       update({ plan: await plannerPlan(inputs) });

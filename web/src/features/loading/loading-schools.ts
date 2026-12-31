@@ -10,13 +10,18 @@ export type LoadingSchool = {
   canRetry: boolean;
 };
 
-type Progress = { downloads: Download[] | null; finished: boolean; names: Map<number, string> };
+type Progress = {
+  downloads: Download[] | null;
+  reported: boolean;
+  finished: boolean;
+  names: Map<number, string>;
+};
 
-export function loadingSchools(targets: PlanTarget[], { downloads, finished, names }: Progress): LoadingSchool[] {
+export function loadingSchools(targets: PlanTarget[], { downloads, reported, finished, names }: Progress): LoadingSchool[] {
   return targets.map((target, index) => {
     const download = downloads?.find(({ university_id }) => university_id === target.university_id);
-    // Without a report the plan request is getting every school, so they all move until it answers.
-    const state = finished ? "ready" : (download?.state ?? "downloading");
+    // Without a report, the plan request gets every school at once, so they all move until it answers.
+    const state = finished ? "ready" : reported ? (download?.state ?? "waiting") : "downloading";
     return {
       target,
       name: names.get(target.university_id) ?? `University ${index + 1}`,
@@ -40,9 +45,16 @@ function named(schools: LoadingSchool[], state: LoadingSchool["state"]) {
   return listOf.format(schools.filter((school) => school.state === state).map((school) => school.name));
 }
 
+const ONE_SCHOOL_WORDS: Record<LoadingSchool["state"], string> = {
+  waiting: "Getting the agreement",
+  downloading: "Getting the agreement",
+  ready: "Agreement ready",
+  failed: "",
+};
+
 export function readyCount(schools: LoadingSchool[]) {
+  if (schools.length === 1) return ONE_SCHOOL_WORDS[schools[0].state];
   const ready = schools.filter(({ state }) => state === "ready").length;
-  if (schools.length === 1) return ready ? "Agreement ready" : "Getting the agreement";
   return `${ready} of ${schools.length} agreements ready`;
 }
 
@@ -50,8 +62,9 @@ export function readyCount(schools: LoadingSchool[]) {
 export function progressSentence(schools: LoadingSchool[]) {
   const getting = named(schools, "downloading");
   const failed = named(schools, "failed");
+  const alone = schools.length === 1 && (getting || failed);
   return [
-    `${readyCount(schools)}.`,
+    ...(alone ? [] : [`${readyCount(schools)}.`]),
     ...(getting ? [`Getting ${getting}.`] : []),
     ...(failed ? [`Couldn't get ${failed}.`] : []),
   ].join(" ");

@@ -62,7 +62,7 @@ export function LoadingScreen({ schools, reported, merging, editHref, onRetry, o
   };
 
   return (
-    <main className={`${styles.screen} mx-auto flex min-h-svh max-w-2xl flex-col items-center justify-center px-4 py-10`}>
+    <main className={`${styles.screen} mx-auto flex min-h-svh max-w-2xl flex-col items-center px-4 pb-10 pt-[16svh]`}>
       <h1
         ref={heading}
         tabIndex={-1}
