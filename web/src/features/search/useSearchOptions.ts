@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { plannerGet } from "@/lib/api";
+import { plannerGet, startDownloads } from "@/lib/api";
 import { PlanInputs } from "@/lib/plan-address";
 
 export type Year = { id: number; label: string };
@@ -113,6 +113,12 @@ export function useSearchOptions(initial?: PlanInputs | null) {
 
   function chooseMajor(index: number, majorKey: string) {
     setRows((current) => current.map((item, rowIndex) => (rowIndex === index ? { ...item, majorKey } : item)));
+    // A head start while the student fills in the rest. The plan page asks again and shows any problem.
+    startDownloads({
+      college_id: Number(collegeId),
+      year_id: Number(yearId),
+      targets: [{ university_id: Number(rows[index].universityId), major_key: majorKey }],
+    }).catch(() => {});
   }
 
   const inputs: PlanInputs | null = complete

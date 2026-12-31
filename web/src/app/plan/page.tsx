@@ -3,7 +3,8 @@ import { PlanScreen } from "@/features/plan/PlanScreen";
 
 export default function PlanPage() {
   return (
-    <Suspense fallback={<p className="px-6 py-16 text-sm text-neutral-600">Loading your plan…</p>}>
+    // Nothing shows for the first moment. PlanScreen draws the loading screen if the wait goes on.
+    <Suspense>
       <PlanScreen />
     </Suspense>
   );
