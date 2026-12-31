@@ -221,9 +221,12 @@ Every file starts with a plain-English explanation of what it does.
   (`course`, `and`, `choice`), `options` (what to take; each option is a list
   of courses that go together), `tags`, `members` (each university's own
   requirement with its full option list and ASSIST rows), `overlaps`,
-  `covered`.
+  `covered`. Each member has an `id` that stays the same between downloads,
+  so choices can be saved against it (card `number`s change when a university
+  is added).
 - `unavailable`, `review` – the two side lists.
-- `courses` – title and units for every community college course mentioned.
+- `courses` – title, units and subject for every community college course
+  mentioned.
 - `summary` – the headline numbers.
 
 A web app can also skip the terminal entirely and call the Python functions:
@@ -245,7 +248,7 @@ data = plan.to_dict()
 python3 -m unittest discover -s tests
 ```
 
-This runs 84 checks without touching the internet. They cover each merge rule
+This runs every check without touching the internet. They cover each merge rule
 on a small made-up example, and the real DVC agreements for UC Berkeley EECS,
 UCLA Computer Science, UC San Diego Computer Science and UC Davis Computer
 Science & Engineering, compared by hand against assist.org.
