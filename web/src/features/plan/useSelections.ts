@@ -6,37 +6,41 @@ import { browserStore, readJson, writeJson } from "@/lib/storage";
 import {
   LAST_PLAN_KEY,
   SELECTIONS_KEY,
-  SavedChoice,
-  SavedSelections,
-  applySavedChoices,
-  choicesFromCards,
+  Selections,
+  applyPlanSelections,
+  clearSelection,
+  readSelections,
+  selectOption,
 } from "@/features/plan/selections";
 import { PlanInputs } from "@/lib/plan-address";
 
 export function useSelections(plan: PlanData | null) {
   const store = useMemo(() => browserStore("local"), []);
+  const [selections, setSelections] = useState<Selections>({});
   const [choices, setChoices] = useState<Choices>({});
   const [dropped, setDropped] = useState<string[]>([]);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
     if (!plan) {
+      setSelections({});
       setChoices({});
       setDropped([]);
       setReady(false);
       return;
     }
-    const saved = readJson<SavedSelections>(store, SELECTIONS_KEY);
-    const applied = applySavedChoices(plan, saved?.choices || []);
+    const saved = readSelections(readJson<unknown>(store, SELECTIONS_KEY));
+    const applied = applyPlanSelections(plan, saved);
+    setSelections(applied.selections);
     setChoices(applied.choices);
     setDropped(applied.dropped);
+    if (applied.dropped.length) writeJson(store, SELECTIONS_KEY, applied.selections);
     setReady(true);
   }, [plan, store]);
 
   const persist = useCallback(
-    (next: Choices, currentPlan: PlanData) => {
-      const payload: SavedSelections = { choices: choicesFromCards(currentPlan, next) };
-      writeJson(store, SELECTIONS_KEY, payload);
+    (next: Selections) => {
+      writeJson(store, SELECTIONS_KEY, next);
     },
     [store],
   );
@@ -44,12 +48,16 @@ export function useSelections(plan: PlanData | null) {
   const choose = useCallback(
     (card: Card, index: number) => {
       if (!plan) return;
-      setChoices((current) => {
-        const key = String(card.number);
-        const next = { ...current };
-        if (next[key] === index) delete next[key];
-        else next[key] = index;
-        persist(next, plan);
+      setSelections((current) => {
+        const already = current[card.members[0]?.id];
+        const same =
+          already &&
+          card.options[index] &&
+          [...already].sort().join("|") === [...card.options[index]].sort().join("|");
+        const next = same ? clearSelection(current, card) : selectOption(current, card, index);
+        persist(next);
+        const applied = applyPlanSelections(plan, next);
+        setChoices(applied.choices);
         return next;
       });
     },
@@ -59,12 +67,14 @@ export function useSelections(plan: PlanData | null) {
   const clear = useCallback(() => {
     store.remove(SELECTIONS_KEY);
     store.remove(LAST_PLAN_KEY);
+    setSelections({});
     setChoices({});
     setDropped([]);
   }, [store]);
 
   return {
     choices,
+    selections,
     dropped,
     ready,
     storageAvailable: store.available,
@@ -87,4 +97,4 @@ export function clearLastPlan() {
   store.remove(LAST_PLAN_KEY);
 }
 
-export type { SavedChoice };
+export type { Selections };

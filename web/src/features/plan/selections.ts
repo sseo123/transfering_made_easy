@@ -1,84 +1,79 @@
-import { Card, Choices, PlanData, choiceCards, optionKey } from "@/lib/plan-model";
+import type { Card, Choices, PlanData } from "@/lib/plan-model";
+import { choiceCards } from "@/lib/plan-model";
+import { courseSetKey } from "./options";
 
-/** A saved pick is tied to the requirement's schools and the chosen courses, not list position. */
-export type SavedChoice = {
-  members: { tag: string; label: string }[];
-  option: string[];
+/**
+ * A student's choices: requirement id -> the courses picked for it.
+ *
+ * Saved by requirement and course because card numbers and option positions
+ * both shift when a university is added or an agreement is refreshed.
+ */
+export type Selections = Record<string, string[]>;
+
+export type Selected = {
+  /** Position in card.options, or null when nothing usable is saved. */
+  index: number | null;
+  /** Something was saved but no longer fits, so the student has to look again. */
+  outdated: boolean;
 };
 
-export type SavedSelections = {
-  choices: SavedChoice[];
-};
-
-function memberKey(member: { tag: string; label: string }) {
-  return `${member.tag}|${member.label}`;
+export function selectedOption(card: Card, selections: Selections): Selected {
+  const saved = new Set(
+    card.members.flatMap((member) => (selections[member.id] ? [courseSetKey(selections[member.id])] : [])),
+  );
+  if (saved.size === 0) return { index: null, outdated: false };
+  // Requirements that were answered differently can end up sharing a card when
+  // a university is added. Neither answer is safe to assume.
+  const [only] = saved;
+  const index = saved.size === 1 ? card.options.findIndex((option) => courseSetKey(option) === only) : -1;
+  return index === -1 ? { index: null, outdated: true } : { index, outdated: false };
 }
 
-function optionId(option: string[]) {
-  return optionKey([...option].sort());
+export function selectOption(selections: Selections, card: Card, index: number): Selections {
+  const codes = card.options[index];
+  if (!codes) return selections;
+  return { ...selections, ...Object.fromEntries(card.members.map((member) => [member.id, codes])) };
 }
 
-function overlapCount(card: Card, members: { tag: string; label: string }[]) {
-  const wanted = new Set(members.map(memberKey));
-  return card.members.filter((member) => wanted.has(memberKey(member))).length;
+export function clearSelection(selections: Selections, card: Card): Selections {
+  const ids = new Set(card.members.map((member) => member.id));
+  return Object.fromEntries(Object.entries(selections).filter(([id]) => !ids.has(id)));
 }
 
-export function savedChoiceFrom(card: Card, optionIndex: number): SavedChoice | null {
-  const option = card.options[optionIndex];
-  if (!option) return null;
-  return {
-    members: card.members.map((member) => ({ tag: member.tag, label: member.label })),
-    option: [...option],
-  };
-}
-
-export function choicesFromCards(plan: PlanData, choices: Choices): SavedChoice[] {
-  const saved: SavedChoice[] = [];
-  for (const card of choiceCards(plan)) {
-    const index = choices[String(card.number)];
-    if (index === undefined) continue;
-    const item = savedChoiceFrom(card, index);
-    if (item) saved.push(item);
-  }
-  return saved;
-}
-
-function findOptionIndex(card: Card, option: string[]) {
-  const wanted = optionId(option);
-  return card.options.findIndex((candidate) => optionId(candidate) === wanted);
+export function readSelections(value: unknown): Selections {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const entries = Object.entries(value as Record<string, unknown>).filter(
+    (entry): entry is [string, string[]] =>
+      Array.isArray(entry[1]) && entry[1].every((code) => typeof code === "string"),
+  );
+  return Object.fromEntries(entries);
 }
 
 /**
- * Reapply saved picks onto a newly built plan. Adding a school can move cards,
- * so a pick is kept only when the same requirement still offers the same courses.
+ * Map saved requirement picks onto the current cards. Card numbers can move
+ * when a school is added; requirement ids stay put. A pick that no longer
+ * fits is left open and named in `dropped`.
  */
-export function applySavedChoices(plan: PlanData, saved: SavedChoice[]): { choices: Choices; dropped: string[] } {
+export function applyPlanSelections(
+  plan: PlanData,
+  selections: Selections,
+): { choices: Choices; dropped: string[]; selections: Selections } {
   const choices: Choices = {};
   const dropped: string[] = [];
-  const used = new Set<number>();
+  let next = selections;
 
-  for (const item of saved) {
-    const ranked = choiceCards(plan)
-      .filter((card) => !used.has(card.number))
-      .map((card) => ({
-        card,
-        overlap: overlapCount(card, item.members),
-        optionIndex: findOptionIndex(card, item.option),
-      }))
-      .filter((row) => row.overlap > 0 && row.optionIndex >= 0)
-      .sort((a, b) => b.overlap - a.overlap);
-
-    const match = ranked[0];
-    if (!match) {
-      const title = item.members[0]?.label || item.option.join(" and ");
-      dropped.push(title);
+  for (const card of choiceCards(plan)) {
+    const selected = selectedOption(card, next);
+    if (selected.index !== null) {
+      choices[String(card.number)] = selected.index;
       continue;
     }
-    used.add(match.card.number);
-    choices[String(match.card.number)] = match.optionIndex;
+    if (!selected.outdated) continue;
+    dropped.push(card.members[0]?.label || card.options[0]?.join(" and ") || "a previous choice");
+    next = clearSelection(next, card);
   }
 
-  return { choices, dropped };
+  return { choices, dropped, selections: next };
 }
 
 export const SELECTIONS_KEY = "transferly.selections";

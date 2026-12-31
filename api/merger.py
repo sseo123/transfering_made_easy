@@ -71,6 +71,7 @@ class Member:
     sections: list           # the rows, to show them as ASSIST does
     notes: list              # ASSIST's small-print
     review_reason: str = ""
+    id: str = ""             # the requirement's lasting id (agreement_parser)
 
 
 @dataclass
@@ -105,7 +106,7 @@ class Plan:
     cards: list
     unavailable: list        # Members that cannot be done at the college
     review: list             # Members we did not interpret
-    courses: dict            # college course code -> Course (title, units)
+    courses: dict            # college course code -> Course (title, units, subject)
 
     def to_dict(self):
         """The whole plan as plain data, ready to be saved as JSON."""
@@ -175,6 +176,7 @@ def build_plan(agreements):
                 sections=requirement.sections,
                 notes=requirement.notes,
                 review_reason=requirement.review_reason,
+                id=requirement.id,
             )
             if requirement.kind == "review":
                 review.append(member)

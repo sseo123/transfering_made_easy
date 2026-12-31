@@ -1,3 +1,4 @@
+import hashlib
 import html
 import itertools
 import json
@@ -20,6 +21,7 @@ class Course:
     code: str            # "MATH 192"
     title: str           # "Analytic Geometry and Calculus I"
     units: str           # "5" or "3-4" ("" if ASSIST does not say)
+    subject: str = ""    # ASSIST's name for the prefix, e.g. "Mathematics"
 
 
 @dataclass
@@ -91,6 +93,7 @@ class Requirement:
     sections: list                # the rows, kept so we can show them as ASSIST does
     notes: list
     review_reason: str = ""
+    id: str = ""                  # see _assign_ids()
 
     @property
     def rows(self):
@@ -172,7 +175,26 @@ def parse_agreement(result, key=""):
         agreement.groups.append(group)
         agreement.requirements.extend(_requirements_from_group(group))
 
+    _assign_ids(agreement)
     return agreement
+
+
+def _assign_ids(agreement):
+    """
+    Give every requirement an id that stays the same between downloads, so a
+    student's saved choice still finds its requirement later.
+
+    It is built only from the university's side of the page (school, major,
+    heading, label, rows). The year and the college courses are left out on
+    purpose: they can change while the requirement is still the same one.
+    """
+    seen = {}
+    for requirement in agreement.requirements:
+        parts = [str(agreement.school_id), agreement.major, requirement.heading, requirement.label]
+        parts += [row.receiving for row in requirement.rows]
+        digest = hashlib.sha256(json.dumps(parts).encode("utf-8")).hexdigest()[:16]
+        seen[digest] = seen.get(digest, 0) + 1
+        requirement.id = digest if seen[digest] == 1 else f"{digest}-{seen[digest]}"
 
 
 # ======================================================================
@@ -891,7 +913,10 @@ def _course(raw):
         units = f"{low:g}"
     else:
         units = f"{low:g}-{high:g}"
-    return Course(code=_code(raw), title=_clean(raw.get("courseTitle")), units=units)
+    return Course(
+        code=_code(raw), title=_clean(raw.get("courseTitle")), units=units,
+        subject=_clean(raw.get("prefixDescription")),
+    )
 
 
 def _latest_name(institution):

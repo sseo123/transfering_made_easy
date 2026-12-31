@@ -1,6 +1,21 @@
-export type Course = { code: string; title: string; units: string };
+export type Course = { code: string; title: string; units: string; subject: string };
+
+export type ReceivingCourse = { code: string; title: string; units: string };
+
+/** One line of an agreement: the university's side, and the college courses that count for it. */
+export type AgreementRow = {
+  receiving: string;
+  receiving_courses: ReceivingCourse[];
+  sending: string;
+  options: string[][];
+  notes: string[];
+};
+
+export type Section = { letter: string; header: string; instruction: string; notes: string[]; rows: AgreementRow[] };
 
 export type Member = {
+  /** Stays the same between downloads. Save choices against this, never against a card number. */
+  id: string;
   tag: string;
   level: string;
   heading: string;
@@ -8,6 +23,7 @@ export type Member = {
   label: string;
   instruction: string;
   options: string[][];
+  sections: Section[];
   notes: string[];
   review_reason: string;
 };
