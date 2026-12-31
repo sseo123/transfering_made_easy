@@ -170,12 +170,17 @@ class Routes(LoaderCase):
         body = server.PlanIn(
             college_id=DVC, year_id=YEAR, targets=[{"university_id": UCB[0], "major_key": UCB[1]}]
         )
+        request = mock.Mock()
+        request.state.visitor = loader.limits.visitor("cookie", "203.0.113.5")
         with mock.patch.object(server, "loader", return_value=loader):
-            self.assertEqual(server.start_downloads(body)["downloads"][0]["university_id"], 79)
+            self.assertEqual(server.start_downloads(body, request)["downloads"][0]["university_id"], 79)
             self.wait_for(loader, [UCB], ["ready"])
-            answer = server.downloads(DVC, YEAR, [f"{UCB[0]}:{UCB[1]}"])
+            answer = server.downloads(request, DVC, YEAR, [f"{UCB[0]}:{UCB[1]}"])
         self.assertEqual(answer["downloads"], [
-            {"university_id": 79, "major_key": UCB[1], "state": "ready", "message": "", "can_retry": False},
+            {
+                "university_id": 79, "major_key": UCB[1], "state": "ready",
+                "message": "", "can_retry": False, "retry_after": None,
+            },
         ])
 
     def test_badly_written_targets_are_refused(self):

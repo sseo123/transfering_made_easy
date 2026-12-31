@@ -27,7 +27,8 @@ THREE THINGS IT DOES TO BE A POLITE GUEST
   question again reads the saved copy instead of contacting ASSIST. Saved
   copies are considered fresh for 7 days (agreements rarely change).
 * Rate limiting: live requests wait at least 1.5 seconds, even when several
-  students ask at the same time.
+  students ask at the same time, and the whole site stops at the cap in
+  settings.py.
 * Backing off: if ASSIST says "too many requests" (error 429), it waits and
   tries again a couple of times instead of hammering the server.
 
@@ -40,6 +41,7 @@ import threading
 from pathlib import Path
 
 from assist_source import (
+    AssistBusy,
     AssistError,
     BASE_URL,
     RATE_LIMIT_WAITS_SECONDS,
@@ -100,7 +102,10 @@ class AssistClient:
         self.use_cache = use_cache
         self.refresh = refresh and not self.offline
         self.verbose = verbose
-        self.pacer = pacer or shared_pacer()
+        if pacer is None:
+            # Sample answers count against the cap but needn't be spaced out.
+            pacer = RequestPacer(interval=0) if self.mode == SAMPLE else shared_pacer()
+        self.pacer = pacer
         if cache is not None:
             self.cache = cache
         elif self.mode == SAMPLE and not self.offline:
@@ -178,6 +183,10 @@ class AssistClient:
             return self.cache.saved_paths(paths)
         except CacheUnavailable as error:
             self._cache_unavailable(error)
+
+    def full_for(self):
+        """Seconds until ASSIST may be asked again. 0 when it may be now, or never is."""
+        return 0 if self.offline else self.pacer.full_for()
 
     def _cache_path(self, path):
         """Where the saved answer for this question lives."""
@@ -359,6 +368,7 @@ def current_name(institution):
 
 # Re-export names that older code imported from this module.
 __all__ = [
+    "AssistBusy",
     "AssistClient",
     "AssistError",
     "BASE_URL",

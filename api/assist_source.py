@@ -11,6 +11,7 @@ AssistSource is the swap point:
 
 import http.cookiejar
 import json
+import logging
 import sys
 import threading
 import time
@@ -19,7 +20,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from request_pacer import shared_pacer
+from request_pacer import RequestCapReached, shared_pacer
 from settings import sample_delay_seconds
 
 BASE_URL = "https://assist.org"
@@ -41,8 +42,21 @@ FIXTURE_AGREEMENTS = (
 )
 
 
+log = logging.getLogger(__name__)
+
+
 class AssistError(Exception):
     """Raised when ASSIST cannot give us what we asked for."""
+
+
+class AssistBusy(AssistError):
+    """We chose not to ask: the whole site has used up its ASSIST requests for now."""
+
+    MESSAGE = "We can only ask ASSIST for so much at a time, and we've reached that limit for now."
+
+    def __init__(self, retry_after):
+        super().__init__(self.MESSAGE)
+        self.retry_after = retry_after
 
 
 def majors_path(year_id, sending_id, receiving_id):
@@ -67,8 +81,19 @@ def partner_years_path(sending_id):
 class AssistSource:
     """Fetch one ASSIST answer for this API path."""
 
+    pacer = None
+
     def fetch(self, path):
         raise NotImplementedError
+
+    def _take_turn(self):
+        """Every request goes through here first, so none can miss the spacing or the cap."""
+        if self.pacer is None:
+            return
+        try:
+            self.pacer.wait()
+        except RequestCapReached as error:
+            raise AssistBusy(error.retry_after) from error
 
 
 class SavedOnlyAssistSource(AssistSource):
@@ -93,14 +118,19 @@ class OfficialApiAssistSource(AssistSource):
 
 
 class SampleAssistSource(AssistSource):
-    """Serve the checked-in fixtures. delay_seconds imitates a slow download."""
+    """
+    Serve the checked-in fixtures. delay_seconds imitates a slow download,
+    and a pacer makes them count against the whole-site cap like real ones.
+    """
 
-    def __init__(self, fixtures_dir=None, delay_seconds=0, answers=None):
+    def __init__(self, fixtures_dir=None, delay_seconds=0, answers=None, pacer=None):
+        self.pacer = pacer
         self.fixtures_dir = Path(fixtures_dir) if fixtures_dir else FIXTURES_DIR
         self.delay_seconds = delay_seconds
         self._answers = answers if answers is not None else sample_answers(self.fixtures_dir)
 
     def fetch(self, path):
+        self._take_turn()
         if self.delay_seconds:
             time.sleep(self.delay_seconds)
         if path not in self._answers:
@@ -157,7 +187,7 @@ class WebsiteAssistSource(AssistSource):
             f"{BASE_URL}/api/{path}",
             headers={"X-XSRF-TOKEN": token, "Accept": "application/json"},
         )
-        self.pacer.wait()
+        self._take_turn()
         if self.verbose:
             print(f"  [asking ASSIST] {path}", file=sys.stderr)
         try:
@@ -172,12 +202,10 @@ class WebsiteAssistSource(AssistSource):
             if error.code == 429:
                 if rate_limit_tries < len(RATE_LIMIT_WAITS_SECONDS):
                     wait = self._seconds_to_wait(error, rate_limit_tries)
-                    print(
-                        f"ASSIST asked us to slow down. Waiting {wait} seconds...",
-                        file=sys.stderr,
-                    )
+                    log.warning("ASSIST asked us to slow down (429). Waiting %s seconds...", wait)
                     time.sleep(wait)
                     return self._fetch(path, new_token_tried, rate_limit_tries + 1)
+                log.error("ASSIST kept refusing (429), so we gave up on: %s", path)
                 raise AssistError(
                     "ASSIST is temporarily refusing requests (too many in a "
                     "short time). Wait a few minutes and run again; everything "
@@ -201,7 +229,7 @@ class WebsiteAssistSource(AssistSource):
             urllib.request.HTTPCookieProcessor(jar)
         )
         opener.addheaders = [("User-Agent", USER_AGENT)]
-        self.pacer.wait()
+        self._take_turn()
         try:
             with opener.open(BASE_URL + "/", timeout=TIMEOUT_SECONDS) as response:
                 response.read()
@@ -232,5 +260,5 @@ def source_for_mode(mode, verbose=False, pacer=None):
     if mode == "live":
         return WebsiteAssistSource(pacer=pacer or shared_pacer(), verbose=verbose)
     if mode == "sample":
-        return SampleAssistSource(delay_seconds=sample_delay_seconds())
+        return SampleAssistSource(delay_seconds=sample_delay_seconds(), pacer=pacer)
     return SavedOnlyAssistSource()

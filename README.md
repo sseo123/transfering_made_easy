@@ -35,7 +35,9 @@ Check it:
 curl http://127.0.0.1:8000/health
 ```
 
-The health response includes `"mode": "saved-only"` and `"cache": "file"` unless the shared Postgres cache is configured. A missing saved answer returns an error and still does not download anything.
+Locally the health response includes `"mode": "saved-only"` and `"cache": "file"` unless the shared Postgres cache is configured. A missing saved answer returns an error and still does not download anything.
+
+No secret is needed for local work, and without one the API answers only this machine. Online it refuses to start without `API_SHARED_SECRET`. `api/README.md` has that and the limits, whose numbers are all in `api/settings.py`.
 
 The shared cache is optional for local work. See `api/README.md` and `supabase/README.md` for the migration and the import of saved files.
 
