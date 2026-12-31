@@ -10,6 +10,7 @@ from datetime import date
 
 from agreement_parser import parse_agreement
 from assist_api import current_name
+from assist_source import agreement_path, majors_path
 from merger import build_plan
 
 
@@ -139,8 +140,7 @@ class PlanService:
     def majors(self, college_id, university_id, year_id):
         college = self.institution_or_problem(college_id, True)
         university = self.institution_or_problem(university_id, False)
-        years_by_id = {year["id"]: year["fallYear"] for year in self.client.academic_years()}
-        partner_years = self.client.partner_years(college["id"])
+        years_by_id, partner_years = self._years(college)
         used_year, found = majors_for(
             self.client, college, university, years_by_id.get(year_id), years_by_id, partner_years
         )
@@ -156,35 +156,17 @@ class PlanService:
         targets: iterable of objects or dicts with university_id and major_key.
         Returns the same plan dict the API already returned.
         """
-        pairs = [self._target_pair(target) for target in targets]
+        pairs = self.target_pairs(targets)
         if not pairs:
             raise PlanProblem("Add at least one university and major.")
         if len({university_id for university_id, _ in pairs}) != len(pairs):
             raise PlanProblem("Each university can be chosen only once.")
 
         college = self.institution_or_problem(college_id, True)
-        years_by_id = {year["id"]: year["fallYear"] for year in self.client.academic_years()}
-        partner_years = self.client.partner_years(college["id"])
-        agreements = []
-        for university_id, major_key in pairs:
-            university = self.institution_or_problem(university_id, False)
-            used_year, found = majors_for(
-                self.client,
-                college,
-                university,
-                years_by_id.get(year_id),
-                years_by_id,
-                partner_years,
-            )
-            match = next((major for major in found if major.get("key") == major_key), None)
-            if match is None:
-                raise PlanProblem(
-                    f"That major is not on the {year_label(years_by_id, used_year)} agreement "
-                    f"between {current_name(college)} and {current_name(university)}.",
-                    status=400,
-                    extra={"majors": [{"key": major["key"], "label": major["label"]} for major in found]},
-                )
-            agreements.append(parse_agreement(self.client.get_agreement(match["key"]), match["key"]))
+        years_by_id, partner_years = self._years(college)
+        agreements = [
+            self._agreement(college, years_by_id, partner_years, year_id, pair) for pair in pairs
+        ]
 
         data = build_plan(agreements).to_dict()
         data["college_id"] = college["id"]
@@ -192,13 +174,65 @@ class PlanService:
         data["requested_year"] = year_label(years_by_id, year_id)
         return data
 
+    def agreement(self, college_id, year_id, target):
+        """
+        One university's agreement, parsed. Downloads whatever isn't saved
+        yet, so building the plan afterwards has nothing left to fetch.
+        """
+        college = self.institution_or_problem(college_id, True)
+        (pair,) = self.target_pairs([target])
+        return self._agreement(college, *self._years(college), year_id, pair)
+
+    def saved_targets(self, college_id, year_id, targets):
+        """The (university_id, major_key) pairs that need no download."""
+        needs = {
+            pair: {majors_path(year_id, college_id, pair[0]), agreement_path(pair[1])}
+            for pair in self.target_pairs(targets)
+        }
+        if not needs:
+            return set()
+        saved = self.client.saved_paths(set().union(*needs.values()))
+        return {pair for pair, paths in needs.items() if paths <= saved}
+
+    def _years(self, college):
+        years_by_id = {year["id"]: year["fallYear"] for year in self.client.academic_years()}
+        return years_by_id, self.client.partner_years(college["id"])
+
+    def _agreement(self, college, years_by_id, partner_years, year_id, pair):
+        university_id, major_key = pair
+        university = self.institution_or_problem(university_id, False)
+        used_year, found = majors_for(
+            self.client,
+            college,
+            university,
+            years_by_id.get(year_id),
+            years_by_id,
+            partner_years,
+        )
+        match = next((major for major in found if major.get("key") == major_key), None)
+        if match is None:
+            raise PlanProblem(
+                f"That major is not on the {year_label(years_by_id, used_year)} agreement "
+                f"between {current_name(college)} and {current_name(university)}.",
+                status=400,
+                extra={"majors": [{"key": major["key"], "label": major["label"]} for major in found]},
+            )
+        return parse_agreement(self.client.get_agreement(match["key"]), match["key"])
+
     def build_from_keys(self, keys):
         """Parse and merge agreements the CLI has already chosen."""
         agreements = [parse_agreement(self.client.get_agreement(key), key) for key in keys]
         return build_plan(agreements)
 
     @staticmethod
-    def _target_pair(target):
-        if isinstance(target, dict):
-            return target["university_id"], target["major_key"]
-        return target.university_id, target.major_key
+    def target_pairs(targets):
+        """Every target as (university_id, major_key), whichever shape it arrived in."""
+        pairs = []
+        for target in targets:
+            if isinstance(target, tuple):
+                pairs.append(target)
+            elif isinstance(target, dict):
+                pairs.append((target["university_id"], target["major_key"]))
+            else:
+                pairs.append((target.university_id, target.major_key))
+        return pairs

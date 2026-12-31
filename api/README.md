@@ -30,8 +30,9 @@ If you already have a `.cache` folder from an earlier download, copy it
 here instead. Then run the planner as usual. A question with no saved
 answer stops with an error; it does not download.
 
-`ASSIST_MODE=sample` serves the test fixtures directly. `ASSIST_MODE=live`
-turns downloads back on, and only after ASSIST agrees.
+`ASSIST_MODE=sample` serves the test fixtures directly and keeps them only in
+memory. Add `ASSIST_SAMPLE_DELAY=2` to make each answer take 2 seconds, which
+is how to see the website's loading screen. `ASSIST_MODE=live` turns downloads back on, and only after ASSIST agrees.
 
 ## Quick start
 
@@ -233,6 +234,7 @@ before using this for anything beyond personal planning.
 | `import_file_cache.py` | Copy a `.cache` folder into the shared table. |
 | `request_pacer.py` | Space out live ASSIST requests, including simultaneous ones. |
 | `plan_service.py` | Check a request and build the plan. Used by the API and the CLI. |
+| `agreement_loader.py` | Download agreements in the background, and report how each one is going. |
 | `settings.py` | `ASSIST_MODE`: saved-only (default), sample, or live. |
 | `seed_saved_cache.py` | Copy the test fixtures into `.cache` for local saved-only runs. |
 | `server.py` | HTTP routes only. |
@@ -259,6 +261,22 @@ Every file starts with a plain-English explanation of what it does.
 - `unavailable`, `review` – the two side lists.
 - `courses` – title and units for every community college course mentioned.
 - `summary` – the headline numbers.
+
+### Downloads in the background
+
+A new agreement can take a while, so the website starts the downloads first
+and asks for the plan once they are done:
+
+| Route | What it does |
+| --- | --- |
+| `POST /downloads` | Same body as `POST /plan`. Starts what isn't saved yet, retries what failed, and returns at once. |
+| `GET /downloads?college_id=..&year_id=..&to=79:KEY&to=117:KEY` | How each university is going. Never starts a download. |
+
+Both answer with one entry per university. `state` is `not-started`,
+`waiting`, `downloading`, `ready` or `failed`. A failed entry has a `message`
+for the student, and `can_retry` says whether trying again could help.
+Progress lives in memory, so after a restart unfinished downloads read
+`not-started` and need another `POST`.
 
 A web app can also skip the terminal entirely and call the Python functions:
 

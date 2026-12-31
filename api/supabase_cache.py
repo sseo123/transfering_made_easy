@@ -95,6 +95,21 @@ class SupabaseCacheStore(CacheStore):
         answer, saved_at = row
         return CacheEntry(answer, float(saved_at), self.max_age_seconds)
 
+    def saved_paths(self, paths):
+        """One query that leaves the large answers in the database."""
+        try:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT question FROM public.assist_cache WHERE question = ANY(%s)",
+                        (list(paths),),
+                    )
+                    return {question for (question,) in cur.fetchall()}
+        except CacheUnavailable:
+            raise
+        except Exception as error:
+            raise CacheUnavailable(UNAVAILABLE_MESSAGE) from error
+
     def load(self, path, ignore_age=False):
         entry = self.load_entry(path)
         if entry is None:

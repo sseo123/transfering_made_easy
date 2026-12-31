@@ -10,8 +10,9 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from agreement_loader import AgreementLoader
 from assist_api import AssistClient, AssistError
-from cache_store import CacheUnavailable
+from cache_store import CacheUnavailable, MemoryCacheStore
 from plan_service import PlanProblem, PlanService
 from settings import assist_mode, cache_backend
 
@@ -25,19 +26,26 @@ app.add_middleware(
 
 _client = None
 _service = None
+_loader = None
 
 
 def client():
-    global _client, _service
+    global _client, _service, _loader
     if _client is None:
         _client = AssistClient()
         _service = PlanService(_client)
+        _loader = AgreementLoader(_service)
     return _client
 
 
 def service():
     client()
     return _service
+
+
+def loader():
+    client()
+    return _loader
 
 
 def fail(status, message, **extra):
@@ -64,7 +72,7 @@ def health():
     return {
         "ok": cache_ok,
         "mode": "saved-only" if current.offline else current.mode,
-        "cache": cache_backend(),
+        "cache": "memory" if isinstance(current.cache, MemoryCacheStore) else cache_backend(),
         "assist_mode": assist_mode(),
     }
 
@@ -99,6 +107,14 @@ class TargetIn(BaseModel):
     major_key: str = Field(min_length=1)
 
 
+def read_target(value):
+    """Plan addresses write a target as 79:77/114/to/79/Major/..."""
+    university_id, _, major_key = value.partition(":")
+    if not university_id.isdecimal() or not major_key:
+        raise PlanProblem("Write each university as university_id:major_key.")
+    return int(university_id), major_key
+
+
 class PlanIn(BaseModel):
     college_id: int
     year_id: int
@@ -108,3 +124,19 @@ class PlanIn(BaseModel):
 @app.post("/plan")
 def plan(body: PlanIn):
     return run_service(lambda: service().build(body.college_id, body.year_id, body.targets))
+
+
+@app.post("/downloads")
+def start_downloads(body: PlanIn):
+    """Start (or retry) whatever these universities still need. Returns at once."""
+    return run_service(lambda: loader().start(body.college_id, body.year_id, body.targets))
+
+
+@app.get("/downloads")
+def downloads(
+    college_id: int = Query(...),
+    year_id: int = Query(...),
+    to: list[str] = Query(..., min_length=1, description="university_id:major_key, once per university"),
+):
+    """How each university's download is going. Never starts one."""
+    return run_service(lambda: loader().status(college_id, year_id, [read_target(value) for value in to]))

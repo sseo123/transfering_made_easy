@@ -61,13 +61,17 @@ class CacheStore:
             return None
         return CacheEntry(answer, saved_at=None)
 
+    def saved_paths(self, paths):
+        """The paths that have a saved copy, stale ones included."""
+        return {path for path in paths if self.load_entry(path) is not None}
+
     def ping(self):
         """Raise CacheUnavailable if the store cannot be reached."""
         return None
 
 
 class MemoryCacheStore(CacheStore):
-    """In-memory cache for tests."""
+    """In-memory cache for tests and sample mode. Empty again after a restart."""
 
     def __init__(self, max_age_seconds=CACHE_MAX_AGE_SECONDS, clock=None):
         self.max_age_seconds = max_age_seconds
