@@ -1,5 +1,4 @@
-import type { Card, Choices, PlanData } from "@/lib/plan-model";
-import { choiceCards } from "@/lib/plan-model";
+import type { Card } from "@/lib/plan-model";
 import { courseSetKey } from "./options";
 
 /**
@@ -40,6 +39,7 @@ export function clearSelection(selections: Selections, card: Card): Selections {
   return Object.fromEntries(Object.entries(selections).filter(([id]) => !ids.has(id)));
 }
 
+/** Storage can hold anything, including an older format. */
 export function readSelections(value: unknown): Selections {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const entries = Object.entries(value as Record<string, unknown>).filter(
@@ -47,33 +47,6 @@ export function readSelections(value: unknown): Selections {
       Array.isArray(entry[1]) && entry[1].every((code) => typeof code === "string"),
   );
   return Object.fromEntries(entries);
-}
-
-/**
- * Map saved requirement picks onto the current cards. Card numbers can move
- * when a school is added; requirement ids stay put. A pick that no longer
- * fits is left open and named in `dropped`.
- */
-export function applyPlanSelections(
-  plan: PlanData,
-  selections: Selections,
-): { choices: Choices; dropped: string[]; selections: Selections } {
-  const choices: Choices = {};
-  const dropped: string[] = [];
-  let next = selections;
-
-  for (const card of choiceCards(plan)) {
-    const selected = selectedOption(card, next);
-    if (selected.index !== null) {
-      choices[String(card.number)] = selected.index;
-      continue;
-    }
-    if (!selected.outdated) continue;
-    dropped.push(card.members[0]?.label || card.options[0]?.join(" and ") || "a previous choice");
-    next = clearSelection(next, card);
-  }
-
-  return { choices, dropped, selections: next };
 }
 
 export const SELECTIONS_KEY = "transferly.selections";

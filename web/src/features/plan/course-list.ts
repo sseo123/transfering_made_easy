@@ -6,6 +6,7 @@
  */
 import type { Card, PlanData } from "@/lib/plan-model";
 import { choiceTitle } from "./choice-title";
+import { optionNotes, type AgreementNote } from "./notes";
 import { coreCourses } from "./options";
 import { selectedOption, type Selections } from "./selections";
 import { compareSubjects, subjectOf } from "./subjects";
@@ -72,6 +73,8 @@ export type CourseList = {
   /** Every choice, including the ones already settled. */
   choices: Choice[];
   sharedUses: SharedUse[];
+  /** ASSIST's small print about courses on the list. */
+  notes: AgreementNote[];
   courseCount: number;
   units: Units;
   /** Open required choices. Zero does not mean done: plan.review and plan.unavailable still need showing. */
@@ -286,6 +289,33 @@ function findSharedUses(cards: Resolved[], choices: Choice[]): SharedUse[] {
   return [...found.values()];
 }
 
+function listNotes(plan: PlanData, cards: Resolved[]): AgreementNote[] {
+  const notes = cards.flatMap((item) => item.completed.flatMap((option) => optionNotes(plan, item.card, option)));
+  return [...new Map(notes.map((note) => [JSON.stringify(note), note])).values()];
+}
+
+/** Every row in the order the page shows them. */
+export function pageRows(list: CourseList): ListRow[] {
+  return [...list.groups.flatMap((group) => group.rows), ...list.recommended.rows];
+}
+
+/**
+ * The one course row where each settled choice can be changed: the first course
+ * it added, or else the first course that covers it.
+ */
+export function changeRows(list: CourseList): Map<string, string> {
+  const found = new Map<string, string>();
+  for (const kind of ["chosen", "covers"] as const) {
+    for (const row of pageRows(list)) {
+      if (row.type !== "course") continue;
+      for (const reason of row.reasons) {
+        if (reason.kind === kind && !found.has(reason.choiceId)) found.set(reason.choiceId, row.code);
+      }
+    }
+  }
+  return found;
+}
+
 export function buildCourseList(plan: PlanData, selections: Selections): CourseList {
   const cards = resolveCards(plan, selections);
   const choices = cards.filter((item) => item.state !== "fixed").map((item) => toChoice(plan, cards, item));
@@ -340,6 +370,7 @@ export function buildCourseList(plan: PlanData, selections: Selections): CourseL
     },
     choices,
     sharedUses: findSharedUses(cards, choices),
+    notes: listNotes(plan, cards),
     courseCount: requiredCodes.length,
     units: sumUnits(plan, requiredCodes),
     choicesLeft: requiredChoices.filter((choice) => choice.state === "open").length,
