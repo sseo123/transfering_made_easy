@@ -17,7 +17,7 @@ export function madeUpPlan(needs: Need[], courses: Record<string, Partial<Course
   const cards = needs.map(({ id, tag = "A", level = "required", heading = "", options }, index): Card => {
     const member: Member = {
       id, tag, level, heading, options,
-      kind: "course", label: id, instruction: "", sections: [], notes: [], review_reason: "",
+      level_reason: "", kind: "course", label: id, instruction: "", sections: [], notes: [], review_reason: "",
     };
     return {
       number: index + 1, level, options, members: [member], tags: [tag], overlaps: {}, covered: [],

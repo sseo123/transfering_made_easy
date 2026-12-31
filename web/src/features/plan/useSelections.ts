@@ -1,86 +1,48 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Card, Choices, PlanData } from "@/lib/plan-model";
 import { browserStore, readJson, writeJson } from "@/lib/storage";
-import {
-  LAST_PLAN_KEY,
-  SELECTIONS_KEY,
-  Selections,
-  applyPlanSelections,
-  clearSelection,
-  readSelections,
-  selectOption,
-} from "@/features/plan/selections";
-import { PlanInputs } from "@/lib/plan-address";
+import { LAST_PLAN_KEY, SELECTIONS_KEY, readSelections, type Selections } from "@/features/plan/selections";
+import type { PlanInputs } from "@/lib/plan-address";
 
-export function useSelections(plan: PlanData | null) {
+/**
+ * The student's saved choices, for every plan they open in this browser.
+ *
+ * A choice that no longer fits stays saved. The list shows it as open, and it
+ * works again if the school that changed it is taken out. Use this only in
+ * components drawn after a plan loads: the server cannot read browser storage.
+ */
+export function useSelections() {
   const store = useMemo(() => browserStore("local"), []);
-  const [selections, setSelections] = useState<Selections>({});
-  const [choices, setChoices] = useState<Choices>({});
-  const [dropped, setDropped] = useState<string[]>([]);
-  const [ready, setReady] = useState(false);
+  const [selections, setSelections] = useState<Selections>(() => readSelections(readJson(store, SELECTIONS_KEY)));
+  const [kept, setKept] = useState(store.available);
 
+  // Another tab may be choosing too. Without this, the next save here would erase its choices.
   useEffect(() => {
-    if (!plan) {
-      setSelections({});
-      setChoices({});
-      setDropped([]);
-      setReady(false);
-      return;
-    }
-    const saved = readSelections(readJson<unknown>(store, SELECTIONS_KEY));
-    const applied = applyPlanSelections(plan, saved);
-    setSelections(applied.selections);
-    setChoices(applied.choices);
-    setDropped(applied.dropped);
-    if (applied.dropped.length) writeJson(store, SELECTIONS_KEY, applied.selections);
-    setReady(true);
-  }, [plan, store]);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === SELECTIONS_KEY || event.key === null) {
+        setSelections(readSelections(readJson(store, SELECTIONS_KEY)));
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [store]);
 
-  const persist = useCallback(
+  const save = useCallback(
     (next: Selections) => {
-      writeJson(store, SELECTIONS_KEY, next);
+      setSelections(next);
+      setKept(writeJson(store, SELECTIONS_KEY, next));
     },
     [store],
   );
 
-  const choose = useCallback(
-    (card: Card, index: number) => {
-      if (!plan) return;
-      setSelections((current) => {
-        const already = current[card.members[0]?.id];
-        const same =
-          already &&
-          card.options[index] &&
-          [...already].sort().join("|") === [...card.options[index]].sort().join("|");
-        const next = same ? clearSelection(current, card) : selectOption(current, card, index);
-        persist(next);
-        const applied = applyPlanSelections(plan, next);
-        setChoices(applied.choices);
-        return next;
-      });
-    },
-    [persist, plan],
-  );
-
   const clear = useCallback(() => {
-    store.remove(SELECTIONS_KEY);
-    store.remove(LAST_PLAN_KEY);
+    clearLastPlan();
     setSelections({});
-    setChoices({});
-    setDropped([]);
-  }, [store]);
+  }, []);
 
-  return {
-    choices,
-    selections,
-    dropped,
-    ready,
-    storageAvailable: store.available,
-    choose,
-    clear,
-  };
+  /** `kept` is false when the browser refuses to store choices. */
+  return { selections, save, clear, kept };
 }
 
 export function rememberLastPlan(inputs: PlanInputs) {
@@ -96,5 +58,3 @@ export function clearLastPlan() {
   store.remove(SELECTIONS_KEY);
   store.remove(LAST_PLAN_KEY);
 }
-
-export type { Selections };

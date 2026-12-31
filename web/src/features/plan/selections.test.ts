@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { clearSelection, selectedOption, selectOption } from "./selections";
+import { clearSelection, readSelections, selectedOption, selectOption } from "./selections";
 import { cardNumbered, madeUpPlan, realPlan } from "./test-plans";
 
 const [card] = madeUpPlan([{ id: "need", options: [["M 1", "M 2"], ["M 3"]] }]).cards;
@@ -39,4 +39,18 @@ it("clears only this card and leaves other saved choices alone", () => {
 
 it("ignores an option that does not exist", () => {
   expect(selectOption({}, card, 5)).toEqual({});
+});
+
+it("ignores stored data that is not a set of choices", () => {
+  expect(readSelections(null)).toEqual({});
+  expect(readSelections(["M 1"])).toEqual({});
+  expect(readSelections({ choices: [{ option: ["M 1"] }], good: ["M 1"], bad: 3 })).toEqual({ good: ["M 1"] });
+});
+
+it("brings a choice back when the school that changed it is removed", () => {
+  const alone = cardNumbered(realPlan("ucb"), 8);
+  const index = alone.options.findIndex(([code]) => code === "ARTHS 191");
+  const saved = selectOption({}, alone, index);
+  expect(selectedOption(cardNumbered(realPlan("ucb-ucla-ucsd"), 8), saved)).toEqual({ index: null, outdated: true });
+  expect(selectedOption(alone, saved)).toEqual({ index, outdated: false });
 });

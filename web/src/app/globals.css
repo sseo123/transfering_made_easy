@@ -11,9 +11,16 @@ body {
 }
 
 @media print {
-  header,
-  button,
+  /* Every size is in rem, so this fits a two-school plan on two pages. */
+  html {
+    font-size: 12.5px;
+  }
+
   .no-print {
     display: none !important;
+  }
+
+  @page {
+    margin: 14mm;
   }
 }
