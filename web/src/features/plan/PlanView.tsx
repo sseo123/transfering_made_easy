@@ -2,15 +2,16 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { signOut } from "next-auth/react";
 import { APP_NAME } from "@/lib/app";
+import { PlanInputs, searchHref } from "@/lib/plan-address";
+import { useSelections } from "@/features/plan/useSelections";
+import { Button } from "@/components/ui/Button";
+import { Badge } from "@/components/ui/Badge";
+import { Notice } from "@/components/ui/Notice";
 import {
-  Card,
-  Choices,
   PlanData,
   SUBJECT_ORDER,
   choiceCards,
-  chosenOption,
   fixedCards,
   optionCovered,
   requirementDone,
@@ -40,18 +41,9 @@ function optionUnits(plan: PlanData, option: string[]) {
   return low === high ? `${low} units` : `${low}–${high} units`;
 }
 
-export function PlanView({
-  planId,
-  plan,
-  initialChoices,
-  userName,
-}: {
-  planId: string;
-  plan: PlanData;
-  initialChoices: Choices;
-  userName: string;
-}) {
-  const [choices, setChoices] = useState<Choices>(initialChoices);
+export function PlanView({ plan, inputs }: { plan: PlanData; inputs: PlanInputs }) {
+  const selections = useSelections(plan);
+  const choices = selections.choices;
   const [view, setView] = useState<"all" | "school">("all");
   const [openBrowse, setOpenBrowse] = useState<number | null>(null);
   const [query, setQuery] = useState("");
@@ -62,23 +54,6 @@ export function PlanView({
   const complete = remaining === 0;
   const requirementCount =
     plan.cards.reduce((sum, card) => sum + card.members.length, 0) + plan.unavailable.length + plan.review.length;
-
-  async function persist(next: Choices) {
-    setChoices(next);
-    await fetch(`/api/plans/${planId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ choices: next }),
-    });
-  }
-
-  function choose(card: Card, index: number) {
-    const key = String(card.number);
-    const next = { ...choices };
-    if (next[key] === index) delete next[key];
-    else next[key] = index;
-    void persist(next);
-  }
 
   const listCodes = [...taken].sort();
   const grouped = SUBJECT_ORDER.map((name) => ({
@@ -101,16 +76,12 @@ export function PlanView({
           {APP_NAME}
         </Link>
         <div className="flex items-center gap-4 text-sm">
-          <span>{userName}</span>
-          <Link href="/plans" className="underline">
-            My plans
-          </Link>
-          <Link href="/" className="border border-neutral-300 px-3 py-1.5">
+          <Link href={searchHref(inputs)} className="border border-neutral-300 px-3 py-1.5">
             Edit search
           </Link>
-          <button type="button" className="text-neutral-500 underline" onClick={() => signOut({ callbackUrl: "/" })}>
-            Sign out
-          </button>
+          <Button variant="ghost" onClick={selections.clear}>
+            Clear my choices
+          </Button>
         </div>
       </header>
 
@@ -131,6 +102,20 @@ export function PlanView({
             </li>
           ))}
         </ul>
+        <div className="mt-4 space-y-2">
+          <Notice>
+            {selections.storageAvailable
+              ? "Choices are saved only in this browser. A shared link opens the same plan without these choices."
+              : "This browser is blocking storage, so choices will not be kept after you leave."}
+          </Notice>
+          {selections.dropped.length > 0 && (
+            <Notice tone="strong">
+              {selections.dropped.length === 1
+                ? `A previous choice no longer fits this plan and is open again: ${selections.dropped[0]}.`
+                : `Some previous choices no longer fit this plan and are open again: ${selections.dropped.join("; ")}.`}
+            </Notice>
+          )}
+        </div>
 
         <section className="mt-12">
           <p className="text-[11px] tracking-[0.16em] text-neutral-500">STEP 1</p>
@@ -210,9 +195,9 @@ export function PlanView({
                             {card.tags
                               .filter((tag) => tag !== target.tag)
                               .map((tag) => (
-                                <span key={tag} className="border border-neutral-300 px-1.5 text-[11px]">
+                                <Badge key={tag} tone="outline">
                                   + {tag}
-                                </span>
+                                </Badge>
                               ))}
                           </span>
                         </li>
@@ -282,7 +267,7 @@ export function PlanView({
                         <button
                           key={index}
                           type="button"
-                          onClick={() => choose(card, index)}
+                          onClick={() => selections.choose(card, index)}
                           className={`flex w-full items-start gap-3 border px-3 py-3 text-left ${
                             selected === index ? "border-black" : "border-neutral-200"
                           }`}
@@ -355,7 +340,7 @@ export function PlanView({
                             <button
                               key={index}
                               type="button"
-                              onClick={() => choose(card, index)}
+                              onClick={() => selections.choose(card, index)}
                               className="flex items-start justify-between border border-neutral-200 px-3 py-2 text-left text-sm"
                             >
                               <span>
@@ -427,9 +412,7 @@ export function PlanView({
                         <span>{courseLine(plan, code)}</span>
                         <span className="flex gap-1">
                           {schoolsForCourse(plan, choices, code).map((tag) => (
-                            <span key={tag} className="bg-black px-1.5 py-0.5 text-[11px] text-white">
-                              {tag}
-                            </span>
+                            <Badge key={tag}>{tag}</Badge>
                           ))}
                         </span>
                       </li>

@@ -8,10 +8,8 @@ The name is a placeholder and is set in one place: `web/src/lib/app.ts`.
 
 ```
 cd api && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-cd web && cp .env.example .env.local && cp .env.local .env && npm install
+cd web && cp .env.example .env.local && npm install
 ```
-
-Put a long random value in `AUTH_SECRET` in both `web/.env.local` and `web/.env`. Email and password sign-in works without Google keys.
 
 ## Start
 
@@ -29,15 +27,9 @@ cd web && npm run dev
 
 Open http://localhost:3000.
 
+No account is needed. Search goes straight to the plan at its own address. Choices stay in the browser.
+
 The API reuses `api/.cache`, waits 1.5 seconds between ASSIST requests, and backs off on HTTP 429. The cache stays off git.
-
-## Google sign-in
-
-1. In Google Cloud Console, create an OAuth client of type Web application.
-2. Add authorized JavaScript origin `http://localhost:3000`.
-3. Add authorized redirect URI `http://localhost:3000/api/auth/callback/google`.
-4. Put the client id and secret in `web/.env.local` and `web/.env` as `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET`.
-5. Restart `npm run dev`.
 
 ## Planner CLI
 
