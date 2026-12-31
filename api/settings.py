@@ -37,3 +37,27 @@ def assist_mode(environ=None):
 def downloads_enabled(environ=None):
     """True only when ASSIST_MODE asks for live downloads."""
     return assist_mode(environ) == LIVE
+
+
+def cache_database_url(environ=None):
+    """Postgres URL for the shared cache. Empty means the local file cache."""
+    env = os.environ if environ is None else environ
+    return (env.get("CACHE_DATABASE_URL") or env.get("SUPABASE_DATABASE_URL") or "").strip()
+
+
+def cache_backend(environ=None):
+    """
+    file (default) or supabase.
+
+    CACHE_BACKEND=file keeps files even if a database URL is set.
+    CACHE_BACKEND=supabase, or a URL with CACHE_BACKEND unset, uses Postgres.
+    """
+    env = os.environ if environ is None else environ
+    raw = (env.get("CACHE_BACKEND") or "").strip().lower()
+    if raw in {"file", "files", "local"}:
+        return "file"
+    if raw in {"supabase", "postgres", "postgresql"}:
+        return "supabase"
+    if cache_database_url(env):
+        return "supabase"
+    return "file"

@@ -9,7 +9,9 @@ downloads those agreements from ASSIST, and prints **one combined list** of
 the community college courses to take, with a tag on each course showing which
 universities it counts for.
 
-It needs Python 3 and nothing else (no installs).
+The command line tool needs Python 3. The web API also needs the packages
+in `requirements.txt`. The shared Postgres cache needs those packages too.
+Local work can keep using the file cache in `.cache` with no database.
 
 ## Saved-only mode (the default)
 
@@ -225,7 +227,10 @@ before using this for anything beyond personal planning.
 | `transfer_plan.py` | The program you run. Runs the four steps below in order. |
 | `assist_api.py` | Step 1. `AssistClient` combines the source, cache, and pacer. |
 | `assist_source.py` | Fetch one ASSIST answer: website, saved-only, sample fixtures, official API later. |
-| `cache_store.py` | Save and load answers. Files now; another store can replace this later. |
+| `cache_store.py` | Save and load answers. Files locally; Supabase online. |
+| `supabase_cache.py` | Postgres `CacheStore`. The API is the only reader and writer. |
+| `apply_cache_migration.py` | Create the cache table, grants, and row level security. |
+| `import_file_cache.py` | Copy a `.cache` folder into the shared table. |
 | `request_pacer.py` | Space out live ASSIST requests, including simultaneous ones. |
 | `plan_service.py` | Check a request and build the plan. Used by the API and the CLI. |
 | `settings.py` | `ASSIST_MODE`: saved-only (default), sample, or live. |
@@ -278,6 +283,25 @@ This runs the checks without touching the internet. They cover each merge rule
 on a small made-up example, and the real DVC agreements for UC Berkeley EECS,
 UCLA Computer Science, UC San Diego Computer Science and UC Davis Computer
 Science & Engineering, compared by hand against assist.org.
+
+Postgres tests run when a local database is reachable at
+`CACHE_DATABASE_URL` (default
+`postgresql://transferly:transferly@127.0.0.1:5432/transferly_cache_test`).
+They skip if that database is down.
+
+## Shared cache (Supabase)
+
+Leave `CACHE_BACKEND` unset for the local file cache. After a Supabase
+project exists:
+
+1. Copy the database URI. Never put it in the website or in git.
+2. `CACHE_DATABASE_URL='postgresql://...' python3 apply_cache_migration.py`
+3. `CACHE_DATABASE_URL='postgresql://...' python3 import_file_cache.py --from .cache`
+4. On the API host set `CACHE_BACKEND=supabase` and `CACHE_DATABASE_URL`.
+   Leave `ASSIST_MODE` unset until ASSIST agrees.
+
+The table has row level security on, and `anon` and `authenticated` have
+no grants and no policies. Browsers cannot read or write it.
 
 ## Where the data comes from
 
