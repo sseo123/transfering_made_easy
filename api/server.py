@@ -21,7 +21,7 @@ from assist_api import AssistBusy, AssistClient, AssistError
 from cache_store import CacheUnavailable, MemoryCacheStore
 from front_door import FrontDoor, problem_detail
 from plan_service import PlanProblem, PlanService
-from settings import MAX_UNIVERSITIES, MINUTE, api_secret, assist_mode, cache_backend, check_production
+from settings import MAX_UNIVERSITIES, MINUTE, SAMPLE, api_secret, assist_mode, cache_backend, check_production
 from visitor_limits import VisitorLimits
 
 log = logging.getLogger("transferly")
@@ -41,7 +41,8 @@ async def lifespan(_app):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     log.info(
         "Starting: ASSIST %s, %s cache, %s",
-        assist_mode(), cache_backend(), "secret set" if api_secret() else "no secret, this machine only",
+        assist_mode(), "memory" if assist_mode() == SAMPLE else cache_backend(),
+        "secret set" if api_secret() else "no secret, this machine only",
     )
     sweeper = asyncio.create_task(forget_old_visitors())
     yield
