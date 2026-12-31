@@ -4,14 +4,17 @@ assist_api.py  --  STEP 1 of 4: fetch the raw data from ASSIST.
 WHAT THIS FILE DOES (plain English)
 -----------------------------------
 When you open an agreement on assist.org, your browser quietly asks ASSIST's
-server for the data and gets it back as JSON (structured text). This file asks
-the server the exact same questions the website does, so we get the same data
-without reading the web page itself.
+server for the data and gets it back as JSON (structured text). This file
+asks the same questions, through replaceable parts:
 
-It knows how to ask five questions:
+    AssistSource   fetch one answer (website, saved-only, sample, later the official API)
+    CacheStore     save and load answers (files now, Supabase later)
+    RequestPacer   space out live ASSIST requests
 
-    1. institutions()        "What schools exist?"            (names + id numbers)
-    2. academic_years()      "What academic years exist?"     (2026-2027 = id 77)
+AssistClient combines those three and keeps today's methods:
+
+    1. institutions()        "What schools exist?"
+    2. academic_years()      "What academic years exist?"
     3. partner_years(...)    "For which years does DVC have agreements with
                               each university?"
     4. list_majors(...)      "What majors does Berkeley have agreements for
@@ -23,77 +26,95 @@ THREE THINGS IT DOES TO BE A POLITE GUEST
 * Caching: every answer is saved in the `.cache` folder. Asking the same
   question again reads the saved copy instead of contacting ASSIST. Saved
   copies are considered fresh for 7 days (agreements rarely change).
-* Rate limiting: it waits at least 1.5 seconds between real requests.
+* Rate limiting: live requests wait at least 1.5 seconds, even when several
+  students ask at the same time.
 * Backing off: if ASSIST says "too many requests" (error 429), it waits and
-  tries again a couple of times instead of hammering the server. (ASSIST
-  starts refusing after roughly 50 agreements in a row; a normal run of this
-  tool fetches about 10 small things.)
+  tries again a couple of times instead of hammering the server.
 
-HOW ASSIST LETS US IN
----------------------
-ASSIST gives every visitor of its home page a small "token" (in a cookie) and
-expects that token to be sent back with each data request. That is all the
-`_start_session` function does: visit the home page once, keep the token.
-There is no login and no password involved; this is public data.
+Saved-only is the default. AssistClient() never contacts assist.org unless
+ASSIST_MODE=live.
 """
 
-import hashlib
-import http.cookiejar
-import json
 import sys
-import time
-import urllib.error
-import urllib.parse
-import urllib.request
 from pathlib import Path
 
-BASE_URL = "https://assist.org"
-
-# How we introduce ourselves to ASSIST's server.
-USER_AGENT = "assist-transfer-planner/0.1 (personal course-planning tool)"
+from assist_source import (
+    AssistError,
+    BASE_URL,
+    RATE_LIMIT_WAITS_SECONDS,
+    SavedOnlyAssistSource,
+    TIMEOUT_SECONDS,
+    USER_AGENT,
+    WebsiteAssistSource,
+    agreement_path,
+    majors_path,
+    partner_years_path,
+    source_for_mode,
+)
+from cache_store import (
+    CACHE_MAX_AGE_SECONDS,
+    FileCacheStore,
+    NullCacheStore,
+)
+from request_pacer import SECONDS_BETWEEN_REQUESTS, RequestPacer, shared_pacer
+from settings import LIVE, SAMPLE, assist_mode
 
 # Saved answers live next to this file, in a folder called ".cache".
 CACHE_DIR = Path(__file__).resolve().parent / ".cache"
-
-# A saved answer older than this is fetched again.
-CACHE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
-
-# Minimum pause between two real requests to ASSIST.
-SECONDS_BETWEEN_REQUESTS = 1.5
-
-# Give up on a request that takes longer than this.
-TIMEOUT_SECONDS = 30
-
-# If ASSIST says "too many requests", wait this long before each retry.
-# Two entries = two retries, then we give up and tell the user.
-RATE_LIMIT_WAITS_SECONDS = [30, 60]
-
-
-class AssistError(Exception):
-    """Raised when ASSIST cannot give us what we asked for."""
 
 
 class AssistClient:
     """Talks to ASSIST. Create one and reuse it for all questions."""
 
-    def __init__(self, use_cache=True, refresh=False, offline=False, verbose=False):
+    def __init__(
+        self,
+        use_cache=True,
+        refresh=False,
+        offline=None,
+        verbose=False,
+        source=None,
+        cache=None,
+        pacer=None,
+        mode=None,
+    ):
         """
         use_cache: read/write saved answers in the .cache folder.
         refresh:   ignore saved answers and ask ASSIST again (still saves).
-        offline:   never contact ASSIST; only use saved answers (any age).
+        offline:   True never contacts ASSIST. None or False follows
+                   ASSIST_MODE (saved-only unless ASSIST_MODE=live).
         verbose:   print a line for every question asked.
+        source, cache, pacer: replaceable parts. Tests pass these in.
+        mode:      override ASSIST_MODE for this client.
         """
+        self.mode = mode or assist_mode()
+        if offline is True:
+            self.offline = True
+        elif self.mode == SAMPLE:
+            self.offline = False
+        else:
+            self.offline = self.mode != LIVE
         self.use_cache = use_cache
-        self.refresh = refresh and not offline
-        self.offline = offline
+        self.refresh = refresh and not self.offline
         self.verbose = verbose
-        self._opener = None          # the "browser tab" we keep open
-        self._token = None           # the visitor token ASSIST gave us
-        self._last_request_time = 0  # used for rate limiting
-
-    # ------------------------------------------------------------------
-    # The four questions
-    # ------------------------------------------------------------------
+        self.pacer = pacer or shared_pacer()
+        if cache is not None:
+            self.cache = cache
+        elif use_cache:
+            self.cache = FileCacheStore()
+        else:
+            self.cache = NullCacheStore()
+        if source is not None:
+            self.source = source
+        elif self.offline:
+            self.source = SavedOnlyAssistSource()
+        elif self.mode == SAMPLE:
+            self.source = source_for_mode(SAMPLE, verbose=verbose, pacer=self.pacer)
+        else:
+            self.source = WebsiteAssistSource(pacer=self.pacer, verbose=verbose)
+        # Kept so older tests and helpers that inspect the client still work.
+        self._opener = None
+        self._token = None
+        self._last_request_time = 0
 
     def institutions(self):
         """Every school ASSIST knows about (community colleges, UCs, CSUs)."""
@@ -108,7 +129,7 @@ class AssistClient:
         Which years have agreements between this community college and each
         university. Returns {university_id: [year_id, year_id, ...]}.
         """
-        answer = self._get(f"institutions/{sending_id}/agreements")
+        answer = self._get(partner_years_path(sending_id))
         years = {}
         for entry in answer:
             partner = entry.get("institutionParentId")
@@ -124,13 +145,7 @@ class AssistClient:
             [{"label": "Electrical Engineering & Computer Sciences, B.S.",
               "key": "77/114/to/79/Major/3c5d668a-..."}, ...]
         """
-        query = urllib.parse.urlencode({
-            "receivingInstitutionId": receiving_id,
-            "sendingInstitutionId": sending_id,
-            "academicYearId": year_id,
-            "categoryCode": "major",
-        })
-        answer = self._get("agreements?" + query)
+        answer = self._get(majors_path(year_id, sending_id, receiving_id))
         return answer.get("reports", [])
 
     def get_agreement(self, key):
@@ -141,83 +156,42 @@ class AssistClient:
         inside it (templateAssets, articulations, ...) are JSON *stored as
         text*; agreement_parser.py unpacks them.
         """
-        answer = self._get("articulation/Agreements?Key=" + key)
+        answer = self._get(agreement_path(key))
         if not answer.get("isSuccessful") or not answer.get("result"):
             raise AssistError(f"ASSIST has no agreement for key {key}")
         return answer["result"]
 
-    # ------------------------------------------------------------------
-    # Plumbing: cache, rate limit, session token
-    # ------------------------------------------------------------------
-
     def _cache_path(self, path):
         """Where the saved answer for this question lives."""
-        digest = hashlib.sha256(path.encode("utf-8")).hexdigest()[:24]
-        return CACHE_DIR / f"{digest}.json"
+        store = self.cache if isinstance(self.cache, FileCacheStore) else FileCacheStore()
+        return store.path_for(path)
 
     def _read_cache(self, path):
         if not self.use_cache or self.refresh:
             return None
-        file = self._cache_path(path)
-        if not file.exists():
-            return None
-        too_old = time.time() - file.stat().st_mtime > CACHE_MAX_AGE_SECONDS
-        if too_old and not self.offline:
-            return None
-        try:
-            saved = json.loads(file.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None  # unreadable saved copy: just fetch again
-        # Guard against the (tiny) chance two questions share a file name.
-        if saved.get("question") != path:
-            return None
-        return saved.get("answer")
+        ignore_age = self.offline or self.mode == SAMPLE
+        return self.cache.load(path, ignore_age=ignore_age)
 
     def _write_cache(self, path, answer):
         if not self.use_cache:
             return
-        CACHE_DIR.mkdir(exist_ok=True)
-        saved = {"question": path, "saved_at": time.time(), "answer": answer}
-        self._cache_path(path).write_text(json.dumps(saved), encoding="utf-8")
+        self.cache.save(path, answer)
 
     def _wait_politely(self):
-        elapsed = time.time() - self._last_request_time
-        if elapsed < SECONDS_BETWEEN_REQUESTS:
-            time.sleep(SECONDS_BETWEEN_REQUESTS - elapsed)
-        self._last_request_time = time.time()
+        self.pacer.wait()
+        self._last_request_time = __import__("time").time()
 
     @staticmethod
     def _seconds_to_wait(error, attempt):
-        """How long to pause after a 'too many requests' answer."""
-        ours = RATE_LIMIT_WAITS_SECONDS[attempt]
-        try:
-            # ASSIST may say how long to wait; never wait less than our own
-            # default, and never more than 5 minutes.
-            theirs = int(error.headers.get("Retry-After", ""))
-        except (TypeError, ValueError):
-            return ours
-        return max(ours, min(theirs, 300))
+        return WebsiteAssistSource._seconds_to_wait(error, attempt)
 
     def _start_session(self):
-        """Visit the home page once to receive the visitor token."""
-        jar = http.cookiejar.CookieJar()
-        self._opener = urllib.request.build_opener(
-            urllib.request.HTTPCookieProcessor(jar)
-        )
-        self._opener.addheaders = [("User-Agent", USER_AGENT)]
-        self._wait_politely()
-        try:
-            with self._opener.open(BASE_URL + "/", timeout=TIMEOUT_SECONDS) as r:
-                r.read()
-        except (urllib.error.URLError, OSError) as error:
-            raise AssistError(f"Could not reach assist.org: {error}") from error
-        cookies = {cookie.name: cookie.value for cookie in jar}
-        self._token = cookies.get("X-XSRF-TOKEN")
-        if not self._token:
-            raise AssistError(
-                "ASSIST did not hand out its usual visitor token. "
-                "The website may have changed how it works."
-            )
+        if isinstance(self.source, WebsiteAssistSource):
+            self.source._start_session()
+            self._opener = self.source._opener
+            self._token = self.source._token
+            return
+        raise AssistError("Saved-only mode never starts an ASSIST session.")
 
     def _get(self, path, _new_token_tried=False, _rate_limit_tries=0):
         """Ask ASSIST one question (or read the saved answer)."""
@@ -230,62 +204,15 @@ class AssistClient:
         if self.offline:
             raise AssistError(
                 "Offline mode: there is no saved copy of this ASSIST data yet. "
-                f"Run once without --offline to download it. ({path})"
+                f"Saved-only mode never contacts assist.org. ({path})"
             )
 
-        if self._opener is None:
-            self._start_session()
-
-        request = urllib.request.Request(
-            f"{BASE_URL}/api/{path}",
-            headers={"X-XSRF-TOKEN": self._token, "Accept": "application/json"},
-        )
-        self._wait_politely()
-        if self.verbose:
-            print(f"  [asking ASSIST] {path}", file=sys.stderr)
-        try:
-            with self._opener.open(request, timeout=TIMEOUT_SECONDS) as response:
-                body = response.read()
-        except urllib.error.HTTPError as error:
-            # 400 usually means our visitor token expired: get a new one and
-            # try exactly once more.
-            if error.code == 400 and not _new_token_tried:
-                self._opener = None
-                self._start_session()
-                return self._get(path, True, _rate_limit_tries)
-            # 429 means "too many requests": wait, then try again (twice max).
-            if error.code == 429:
-                if _rate_limit_tries < len(RATE_LIMIT_WAITS_SECONDS):
-                    wait = self._seconds_to_wait(error, _rate_limit_tries)
-                    print(
-                        f"ASSIST asked us to slow down. Waiting {wait} seconds...",
-                        file=sys.stderr,
-                    )
-                    time.sleep(wait)
-                    return self._get(path, _new_token_tried, _rate_limit_tries + 1)
-                raise AssistError(
-                    "ASSIST is temporarily refusing requests (too many in a "
-                    "short time). Wait a few minutes and run again; everything "
-                    "downloaded so far is saved and will not be fetched twice."
-                ) from error
-            raise AssistError(
-                f"ASSIST answered with error {error.code} for: {path}"
-            ) from error
-        except (urllib.error.URLError, OSError) as error:
-            raise AssistError(f"Could not reach assist.org: {error}") from error
-
-        try:
-            answer = json.loads(body)
-        except ValueError as error:
-            raise AssistError(f"ASSIST sent something unreadable for: {path}") from error
-
+        if self.verbose and not isinstance(self.source, WebsiteAssistSource):
+            print(f"  [asking source] {path}", file=sys.stderr)
+        answer = self.source.fetch(path)
         self._write_cache(path, answer)
         return answer
 
-
-# ----------------------------------------------------------------------
-# Small helpers for looking things up by name
-# ----------------------------------------------------------------------
 
 def institution_names(institution):
     """All names a school has gone by (schools get renamed over the years)."""
@@ -298,3 +225,21 @@ def current_name(institution):
     if not names:
         return f"Institution {institution.get('id')}"
     return max(names, key=lambda n: n.get("fromYear") or 0).get("name", "")
+
+
+# Re-export names that older code imported from this module.
+__all__ = [
+    "AssistClient",
+    "AssistError",
+    "BASE_URL",
+    "CACHE_DIR",
+    "CACHE_MAX_AGE_SECONDS",
+    "RATE_LIMIT_WAITS_SECONDS",
+    "RequestPacer",
+    "SECONDS_BETWEEN_REQUESTS",
+    "TIMEOUT_SECONDS",
+    "USER_AGENT",
+    "current_name",
+    "institution_names",
+    "majors_path",
+]

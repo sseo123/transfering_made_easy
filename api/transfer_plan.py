@@ -6,11 +6,10 @@ import os
 import shutil
 import sys
 
-from agreement_parser import parse_agreement
 from assist_api import AssistClient, AssistError, current_name
 from display import render
 from finder import find_majors, find_schools
-from merger import build_plan
+from plan_service import PlanProblem, PlanService, majors_for, year_label
 
 
 class Problem(Exception):
@@ -60,30 +59,6 @@ def choose_one(what, typed, matches, everything, name_of):
         say("Please type one of the numbers above.")
 
 
-def year_label(years_by_id, year_id):
-    """77 -> '2026-2027'."""
-    fall = years_by_id.get(year_id)
-    return f"{fall}-{fall + 1}" if fall else f"year #{year_id}"
-
-
-def pick_year(wanted_fall_year, available_ids, years_by_id, school):
-    """
-    Which academic year's agreement to use for one university.
-    Returns the candidate year ids, best first.
-    """
-    available = sorted(available_ids, reverse=True)         # newest first
-    if wanted_fall_year is None:
-        return available
-    matching = [y for y in available if years_by_id.get(y) == wanted_fall_year]
-    if not matching:
-        have = ", ".join(year_label(years_by_id, y) for y in available[:6])
-        raise Problem(
-            f"ASSIST has no {wanted_fall_year}-{wanted_fall_year + 1} agreements with {school}. "
-            f"Newest available: {have}"
-        )
-    return matching
-
-
 def parse_year(text):
     """'2026', '2026-27' and '2026-2027' all mean the year starting fall 2026."""
     if text is None:
@@ -97,28 +72,6 @@ def parse_year(text):
 # ----------------------------------------------------------------------
 # The main steps
 # ----------------------------------------------------------------------
-
-def majors_for(client, college, school, wanted_year, years_by_id, partner_years):
-    """
-    The list of majors ASSIST has between the college and one university,
-    for the newest year that has any (or the year asked for).
-    Returns (year_id, majors).
-    """
-    school_name = current_name(school)
-    available = partner_years.get(school["id"])
-    if not available:
-        raise Problem(
-            f"ASSIST has no agreements between {current_name(college)} and {school_name}."
-        )
-    candidates = pick_year(wanted_year, available, years_by_id, school_name)
-    # The newest year is sometimes listed before any majors are published
-    # for it, so fall back a few years if a year turns out to be empty.
-    for year_id in candidates[:4]:
-        majors = client.list_majors(year_id, college["id"], school["id"])
-        if majors:
-            return year_id, majors
-    raise Problem(f"ASSIST lists no major agreements between {current_name(college)} and {school_name}.")
-
 
 def ask_questions():
     """Interactive mode: ask for the college and the targets."""
@@ -135,7 +88,19 @@ def ask_questions():
 
 
 def run(args):
-    client = AssistClient(refresh=args.refresh, offline=args.offline, verbose=args.verbose)
+    # --offline always stays saved-only. Otherwise ASSIST_MODE decides:
+    # the default never contacts assist.org.
+    client = AssistClient(
+        refresh=args.refresh,
+        offline=True if args.offline else None,
+        verbose=args.verbose,
+    )
+    if args.refresh and client.offline:
+        raise Problem(
+            "--refresh needs live downloads. Leave saved-only mode with ASSIST_MODE=live "
+            "only after ASSIST grants permission."
+        )
+    service = PlanService(client)
 
     college_text, targets = args.college, args.to or []
     if not college_text and not targets and not args.majors:
@@ -146,7 +111,7 @@ def run(args):
     if not college_text:
         raise Problem('Please say which community college you attend: --from "Diablo Valley College"')
 
-    say("Looking up schools on assist.org ...")
+    say("Looking up schools ...")
     institutions = client.institutions()
     years_by_id = {year["id"]: year["fallYear"] for year in client.academic_years()}
     wanted_year = parse_year(args.year)
@@ -189,9 +154,9 @@ def run(args):
             find_majors(majors, major_text), majors, lambda m: m["label"],
         )
         say(f"Getting {current_name(school)}: {major['label']} ({year_label(years_by_id, year_id)}) ...")
-        agreements.append(parse_agreement(client.get_agreement(major["key"]), major["key"]))
+        agreements.append(major["key"])
 
-    plan = build_plan(agreements)
+    plan = service.build_from_keys(agreements)
 
     use_color = sys.stdout.isatty() and not args.no_color and not os.environ.get("NO_COLOR")
     width = max(80, min(110, shutil.get_terminal_size((100, 24)).columns))
@@ -208,8 +173,8 @@ def run(args):
     if not args.college:
         # Interactive run: show how to repeat it without the questions.
         again = f'python3 transfer_plan.py --from "{current_name(college)}"'
-        for agreement in agreements:
-            again += f' --to "{agreement.school}" "{agreement.major}"'
+        for target in plan.targets:
+            again += f' --to "{target.school}" "{target.major}"'
         say(f"\nTo run this again without the questions:\n  {again}")
 
 
@@ -233,14 +198,14 @@ def main(argv=None):
     parser.add_argument("--offline", action="store_true",
                         help="never contact assist.org; use only data saved by earlier runs")
     parser.add_argument("--refresh", action="store_true",
-                        help="ignore saved data and download again")
+                        help="ignore saved data and download again (needs ASSIST_MODE=live)")
     parser.add_argument("--no-color", action="store_true", help="plain text, no colours")
     parser.add_argument("--verbose", action="store_true", help="show every request made to assist.org")
     args = parser.parse_args(argv)
 
     try:
         run(args)
-    except (Problem, AssistError) as problem:
+    except (Problem, PlanProblem, AssistError) as problem:
         say(f"\nProblem: {problem}")
         return 1
     except KeyboardInterrupt:
@@ -285,13 +250,15 @@ Useful extras:
     --year 2025        use the 2025-2026 agreements instead of the newest
     --offline          do not contact ASSIST; use only previously saved data
     --refresh          ignore saved data and download everything again
+                       (needs ASSIST_MODE=live; saved-only is the default)
 
 HOW THE PIECES FIT TOGETHER
 ---------------------------
-    1. assist_api.py        downloads data from assist.org (and saves a copy)
+    1. assist_api.py        loads ASSIST answers (saved copies by default)
     2. agreement_parser.py  turns one agreement into plain requirements
     3. merger.py            combines the universities into cards
     4. display.py           prints the cards
     finder.py               matches what you type to ASSIST's official names
+    plan_service.py         checks the request and builds the plan
 This file just runs those steps in order.
 """
