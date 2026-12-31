@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { plannerPlan, type Download } from "@/lib/api";
+import { plannerPlan, problemText, type Download } from "@/lib/api";
 import type { PlanInputs, PlanTarget } from "@/lib/plan-address";
 import type { PlanData } from "@/lib/plan-model";
 import { followDownloads } from "./follow-downloads";
@@ -26,7 +26,7 @@ const same = (a: PlanTarget, b: PlanTarget) => a.university_id === b.university_
 /** Downloads what a plan needs, reports on each school, then builds the plan. */
 export function usePlanRequest(inputs: PlanInputs) {
   const [saved, setSaved] = useState<Progress>(() => nothingYet(inputs));
-  const [attempt, setAttempt] = useState<{ inputs: PlanInputs; only?: PlanTarget }>({ inputs });
+  const [attempt, setAttempt] = useState<{ inputs: PlanInputs; only?: PlanTarget[] }>({ inputs });
   // A new address starts over, without showing the old plan for a moment.
   const progress = saved.inputs === inputs ? saved : nothingYet(inputs);
 
@@ -49,17 +49,19 @@ export function usePlanRequest(inputs: PlanInputs) {
       update({ plan: await plannerPlan(inputs) });
     }
 
-    run().catch((error: Error) => update({ problem: error.message }));
+    run().catch((error) => update({ problem: problemText(error) }));
     return () => stop.abort();
   }, [inputs, attempt]);
 
-  /** Tries one failed school again, or everything. */
+  /** Tries some failed schools again, or everything. */
   const retry = useCallback(
-    (only?: PlanTarget) => {
+    (only?: PlanTarget[]) => {
       setSaved((current) => ({
         ...nothingYet(inputs),
         downloads:
-          current.downloads?.map((item) => (only && same(item, only) ? { ...item, state: "waiting" } : item)) ?? null,
+          current.downloads?.map((item) =>
+            only?.some((target) => same(item, target)) ? { ...item, state: "waiting", retryAt: null } : item,
+          ) ?? null,
       }));
       setAttempt({ inputs, only });
     },

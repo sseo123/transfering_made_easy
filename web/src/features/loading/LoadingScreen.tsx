@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { LimitNotice } from "@/components/ui/LimitNotice";
+import { limitedGroup, type LimitedGroup } from "@/lib/limits";
 import type { PlanTarget } from "@/lib/plan-address";
 import styles from "./loading.module.css";
 import { longWaitNote, readyCount, type LoadingSchool } from "./loading-schools";
@@ -16,8 +18,8 @@ type Props = {
   reported: boolean;
   merging: boolean;
   editHref: string;
-  onRetry: (target: PlanTarget) => void;
-  onContinueWithout: (target: PlanTarget) => void;
+  onRetry: (targets: PlanTarget[]) => void;
+  onContinueWithout: (targets: PlanTarget[]) => void;
 };
 
 function FailedSchool({ school, onRetry, onContinueWithout }: { school: LoadingSchool; onRetry?: () => void; onContinueWithout?: () => void }) {
@@ -45,10 +47,40 @@ function FailedSchool({ school, onRetry, onContinueWithout }: { school: LoadingS
   );
 }
 
+/** True once that moment has passed. */
+function usePassed(moment: number) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, moment - Date.now()) + 50);
+    return () => clearTimeout(timer);
+  }, [moment]);
+  return now >= moment;
+}
+
+type LimitedProps = { group: LimitedGroup<LoadingSchool>; onRetry: () => void; onContinueWithout?: () => void };
+
+function LimitedSchools({ group, onRetry, onContinueWithout }: LimitedProps) {
+  const open = usePassed(group.retryAt);
+  return (
+    <LimitNotice group={group}>
+      <Button className="min-h-11" disabled={!open} onClick={onRetry}>
+        Try again
+      </Button>
+      {onContinueWithout && (
+        <Button variant="secondary" className="min-h-11" onClick={onContinueWithout}>
+          Continue without {group.schools.length > 1 ? "them" : group.names}
+        </Button>
+      )}
+    </LimitNotice>
+  );
+}
+
 export function LoadingScreen({ schools, reported, merging, editHref, onRetry, onContinueWithout }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const [long, setLong] = useState(false);
-  const failed = schools.filter(({ state }) => state === "failed");
+  const failed = schools.filter(({ state, retryAt }) => state === "failed" && !retryAt);
+  const limited = limitedGroup(schools);
+  const limitedTargets = limited?.schools.map(({ target }) => target) ?? [];
 
   useEffect(() => {
     const timer = setTimeout(() => setLong(true), LONG_WAIT_MS);
@@ -56,9 +88,9 @@ export function LoadingScreen({ schools, reported, merging, editHref, onRetry, o
   }, []);
 
   /** The button just used disappears, so keep the keyboard's place on this screen. */
-  const andKeepFocus = (act: (target: PlanTarget) => void, target: PlanTarget) => () => {
+  const andKeepFocus = (act: (targets: PlanTarget[]) => void, targets: PlanTarget[]) => () => {
     heading.current?.focus();
-    act(target);
+    act(targets);
   };
 
   return (
@@ -79,14 +111,25 @@ export function LoadingScreen({ schools, reported, merging, editHref, onRetry, o
         <p role="status" className="mt-1 min-h-10 text-sm text-neutral-600">
           {long && longWaitNote(schools, reported)}
         </p>
+        {limited && (
+          <div className="mb-6 mt-2">
+            <LimitedSchools
+              group={limited}
+              onRetry={andKeepFocus(onRetry, limitedTargets)}
+              onContinueWithout={
+                schools.length > limitedTargets.length ? andKeepFocus(onContinueWithout, limitedTargets) : undefined
+              }
+            />
+          </div>
+        )}
         {failed.length > 0 && (
           <ul className="mb-6 mt-2 space-y-3">
             {failed.map((school) => (
               <FailedSchool
                 key={school.target.university_id}
                 school={school}
-                onRetry={school.canRetry ? andKeepFocus(onRetry, school.target) : undefined}
-                onContinueWithout={schools.length > 1 ? andKeepFocus(onContinueWithout, school.target) : undefined}
+                onRetry={school.canRetry ? andKeepFocus(onRetry, [school.target]) : undefined}
+                onContinueWithout={schools.length > 1 ? andKeepFocus(onContinueWithout, [school.target]) : undefined}
               />
             ))}
           </ul>

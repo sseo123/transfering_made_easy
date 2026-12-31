@@ -1,15 +1,23 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { plannerGet, startDownloads } from "@/lib/api";
+import { plannerGet, plannerLimits, problemText, startDownloads } from "@/lib/api";
 import { PlanInputs } from "@/lib/plan-address";
 
 export type Year = { id: number; label: string };
 export type School = { id: number; name: string };
 export type Major = { key: string; label: string };
-export type SearchRow = { universityId: string; majorKey: string; majors: Major[]; loading: boolean };
+/** Set when the student has to wait before this school's agreement can be downloaded. */
+export type RowLimit = { message: string; retryAt: number };
+export type SearchRow = {
+  universityId: string;
+  majorKey: string;
+  majors: Major[];
+  loading: boolean;
+  limit: RowLimit | null;
+};
 
-const EMPTY_ROW: SearchRow = { universityId: "", majorKey: "", majors: [], loading: false };
+const EMPTY_ROW: SearchRow = { universityId: "", majorKey: "", majors: [], loading: false, limit: null };
 
 export function useSearchOptions(initial?: PlanInputs | null) {
   const [years, setYears] = useState<Year[]>([]);
@@ -24,19 +32,22 @@ export function useSearchOptions(initial?: PlanInputs | null) {
           majorKey: target.major_key,
           majors: [],
           loading: true,
+          limit: null,
         }))
       : [{ ...EMPTY_ROW }],
   );
   const [error, setError] = useState("");
+  const [maxUniversities, setMaxUniversities] = useState(Infinity);
 
   useEffect(() => {
+    plannerLimits().then(({ max_universities }) => setMaxUniversities(max_universities ?? Infinity));
     Promise.all([plannerGet("years"), plannerGet("colleges")])
       .then(([yearData, collegeData]) => {
         setYears(yearData.years || []);
         setYearId((current) => current || String(yearData.default_year_id || yearData.years?.[0]?.id || ""));
         setColleges(collegeData.colleges || []);
       })
-      .catch((err: Error) => setError(err.message));
+      .catch((err) => setError(problemText(err)));
   }, []);
 
   useEffect(() => {
@@ -46,7 +57,7 @@ export function useSearchOptions(initial?: PlanInputs | null) {
     }
     plannerGet(`universities?college_id=${collegeId}&year_id=${yearId}`)
       .then((data) => setUniversities(data.universities || []))
-      .catch((err: Error) => setError(err.message));
+      .catch((err) => setError(problemText(err)));
   }, [collegeId, yearId]);
 
   useEffect(() => {
@@ -62,7 +73,7 @@ export function useSearchOptions(initial?: PlanInputs | null) {
           );
         })
         .catch((err: Error) => {
-          setError(err.message);
+          setError(problemText(err));
           setRows((current) =>
             current.map((item, rowIndex) => (rowIndex === index ? { ...item, loading: false } : item)),
           );
@@ -71,14 +82,17 @@ export function useSearchOptions(initial?: PlanInputs | null) {
   }, [collegeId, yearId, rows]);
 
   const complete =
-    Boolean(collegeId && yearId) && rows.every((row) => row.universityId && row.majorKey) && rows.length > 0;
+    Boolean(collegeId && yearId) &&
+    rows.every((row) => row.universityId && row.majorKey) &&
+    rows.length > 0 &&
+    rows.length <= maxUniversities;
 
   const takenUniversities = useMemo(() => new Set(rows.map((row) => row.universityId).filter(Boolean)), [rows]);
 
   async function loadMajors(index: number, universityId: string) {
     setRows((current) =>
       current.map((row, rowIndex) =>
-        rowIndex === index ? { ...row, universityId, majorKey: "", majors: [], loading: true } : row,
+        rowIndex === index ? { ...EMPTY_ROW, universityId, loading: true } : row,
       ),
     );
     try {
@@ -91,7 +105,7 @@ export function useSearchOptions(initial?: PlanInputs | null) {
         ),
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load majors.");
+      setError(problemText(err));
       setRows((current) =>
         current.map((row, rowIndex) => (rowIndex === index ? { ...row, loading: false } : row)),
       );
@@ -112,13 +126,27 @@ export function useSearchOptions(initial?: PlanInputs | null) {
   }
 
   function chooseMajor(index: number, majorKey: string) {
-    setRows((current) => current.map((item, rowIndex) => (rowIndex === index ? { ...item, majorKey } : item)));
-    // A head start while the student fills in the rest. The plan page asks again and shows any problem.
+    const { universityId } = rows[index];
+    setRows((current) =>
+      current.map((item, rowIndex) => (rowIndex === index ? { ...item, majorKey, limit: null } : item)),
+    );
+    // A head start while the student fills in the rest. The plan page asks again and shows any other problem.
     startDownloads({
       college_id: Number(collegeId),
       year_id: Number(yearId),
-      targets: [{ university_id: Number(rows[index].universityId), major_key: majorKey }],
-    }).catch(() => {});
+      targets: [{ university_id: Number(universityId), major_key: majorKey }],
+    })
+      .then(([{ message, retryAt }]) => {
+        if (!retryAt) return;
+        setRows((current) =>
+          current.map((item) =>
+            item.universityId === universityId && item.majorKey === majorKey
+              ? { ...item, limit: { message, retryAt } }
+              : item,
+          ),
+        );
+      })
+      .catch(() => {});
   }
 
   const inputs: PlanInputs | null = complete
@@ -139,6 +167,7 @@ export function useSearchOptions(initial?: PlanInputs | null) {
     universities,
     rows,
     takenUniversities,
+    maxUniversities,
     error,
     setError,
     complete,

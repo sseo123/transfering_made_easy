@@ -49,8 +49,9 @@ function RequestedPlan({ inputs }: { inputs: PlanInputs }) {
     if (plan) rememberLastPlan(inputs);
   }, [plan, inputs]);
 
-  function continueWithout(target: PlanTarget) {
-    const targets = inputs.targets.filter(({ university_id }) => university_id !== target.university_id);
+  function continueWithout(left: PlanTarget[]) {
+    const leftIds = new Set(left.map(({ university_id }) => university_id));
+    const targets = inputs.targets.filter(({ university_id }) => !leftIds.has(university_id));
     router.replace(planHref({ ...inputs, targets }));
   }
 
