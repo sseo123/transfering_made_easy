@@ -235,6 +235,8 @@ before using this for anything beyond personal planning.
 | `merger.py` | Step 3. Combines the universities into cards using the rules above. |
 | `display.py` | Step 4. Prints the cards. |
 | `finder.py` | Matches what you type ("UCB", "EECS") to ASSIST's official names. |
+| `course_codes.py` | Writes a course code one way, so "MATH-193" and "MATH 193" match. |
+| `prerequisite_source.py` | Where prerequisite rules will plug in. Knows none yet. |
 | `tests/` | Automatic checks, including saved copies of four real agreements. |
 | `.cache/` | Saved answers from ASSIST. Safe to delete. |
 | `UCD_agreement.json`, `explore.py` | The original experiments (see below). |
