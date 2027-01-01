@@ -11,11 +11,32 @@ universities it counts for.
 
 It needs Python 3 and nothing else (no installs).
 
+## Saved-only mode (the default)
+
+Until ASSIST grants permission, this tool never contacts assist.org. It
+reads answers already saved in `.cache`. Leave `ASSIST_MODE` unset, or set
+`ASSIST_MODE=saved-only`.
+
+If `.cache` is empty, seed the four DVC computing agreements that ship with
+the tests:
+
+```
+python3 seed_saved_cache.py
+```
+
+If you already have a `.cache` folder from an earlier download, copy it
+here instead. Then run the planner as usual. A question with no saved
+answer stops with an error; it does not download.
+
+`ASSIST_MODE=sample` serves the test fixtures directly. `ASSIST_MODE=live`
+turns downloads back on, and only after ASSIST agrees.
+
 ## Quick start
 
 Open a terminal in this folder and run:
 
 ```
+python3 seed_saved_cache.py
 python3 transfer_plan.py
 ```
 
@@ -151,7 +172,7 @@ These are the decisions the tool was built around:
 | `--majors UNIVERSITY` | List the majors ASSIST has for that university, then stop. |
 | `--year 2025` | Use the 2025-2026 agreements instead of the newest. |
 | `--offline` | Do not contact ASSIST; use only data saved by earlier runs. |
-| `--refresh` | Ignore saved data and download again. |
+| `--refresh` | Ignore saved data and download again. Needs `ASSIST_MODE=live`. |
 | `--no-color` | Plain text without colours. |
 | `--verbose` | Show each request made to assist.org. |
 
@@ -186,10 +207,11 @@ Read this before relying on the output.
 
 ## Being polite to ASSIST
 
-The tool reads the same public data the assist.org page loads, without
-logging in. It waits 1.5 seconds between requests and saves every answer in
-the `.cache` folder for 7 days, so repeat runs do not contact ASSIST at all. A
-first run makes about 4 requests to get started plus 2 per university.
+Saved-only mode is the default, so a normal run does not contact ASSIST at
+all. When live downloads are turned on, the tool reads the same public data
+the assist.org page loads, without logging in. It waits 1.5 seconds between
+requests, including when several requests start together, and saves every
+answer in the `.cache` folder for 7 days.
 
 ASSIST limits how fast you can ask: during development it answered "too many
 requests" after roughly 50 requests in a row. If that happens the tool waits
@@ -201,7 +223,14 @@ before using this for anything beyond personal planning.
 | File | What it does |
 | --- | --- |
 | `transfer_plan.py` | The program you run. Runs the four steps below in order. |
-| `assist_api.py` | Step 1. Downloads data from assist.org and keeps saved copies. |
+| `assist_api.py` | Step 1. `AssistClient` combines the source, cache, and pacer. |
+| `assist_source.py` | Fetch one ASSIST answer: website, saved-only, sample fixtures, official API later. |
+| `cache_store.py` | Save and load answers. Files now; another store can replace this later. |
+| `request_pacer.py` | Space out live ASSIST requests, including simultaneous ones. |
+| `plan_service.py` | Check a request and build the plan. Used by the API and the CLI. |
+| `settings.py` | `ASSIST_MODE`: saved-only (default), sample, or live. |
+| `seed_saved_cache.py` | Copy the test fixtures into `.cache` for local saved-only runs. |
+| `server.py` | HTTP routes only. |
 | `agreement_parser.py` | Step 2. Turns one agreement into plain requirements ("MATH 54 needs MATH 194 AND MATH 294"). |
 | `merger.py` | Step 3. Combines the universities into cards using the rules above. |
 | `display.py` | Step 4. Prints the cards. |
@@ -233,12 +262,12 @@ A web app can also skip the terminal entirely and call the Python functions:
 
 ```python
 from assist_api import AssistClient
-from agreement_parser import parse_agreement
-from merger import build_plan
+from plan_service import PlanService
 
-client = AssistClient()
-keys = ["77/114/to/79/Major/3c5d668a-ee5e-43b8-3f71-08dec89fcc4a"]   # from client.list_majors(...)
-plan = build_plan([parse_agreement(client.get_agreement(key), key) for key in keys])
+client = AssistClient()  # saved-only unless ASSIST_MODE=live
+plan = PlanService(client).build_from_keys(
+    ["77/114/to/79/Major/3c5d668a-ee5e-43b8-3f71-08dec89fcc4a"]  # from client.list_majors(...)
+)
 data = plan.to_dict()
 ```
 
@@ -272,4 +301,5 @@ data from a few addresses under `https://assist.org/api/`:
 | `articulation/Agreements?Key=...` | One full agreement (what `UCD_agreement.json` is). |
 
 ASSIST only answers if the request carries a visitor token that its home page
-hands out, so `assist_api.py` visits the home page first.
+hands out, so the website source visits the home page first. Saved-only mode
+never makes that visit.

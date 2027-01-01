@@ -13,7 +13,17 @@ cd web && cp .env.example .env.local && cp .env.local .env && npm install
 
 Put a long random value in `AUTH_SECRET` in both `web/.env.local` and `web/.env`. Email and password sign-in works without Google keys.
 
-## Start
+## Start in saved-only mode
+
+Until ASSIST grants permission, the API and the command line tool stay in **saved-only** mode. They read answers already stored in `api/.cache` and never contact assist.org. That is the default: leave `ASSIST_MODE` unset.
+
+This checkout does not include Shawn's full cache. Seed the four saved DVC computing agreements from the test fixtures:
+
+```
+cd api && python3 seed_saved_cache.py
+```
+
+If you have the cache from Shawn's Mac, copy that folder to `api/.cache` instead. The cache stays off git.
 
 API, from the repo root:
 
@@ -21,15 +31,23 @@ API, from the repo root:
 cd api && .venv/bin/uvicorn server:app --host 127.0.0.1 --port 8000
 ```
 
+Check it:
+
+```
+curl http://127.0.0.1:8000/health
+```
+
+The health response includes `"mode": "saved-only"`. A missing saved answer returns an error and still does not download anything.
+
 Web, in a second terminal:
 
 ```
 cd web && npm run dev
 ```
 
-Open http://localhost:3000.
+Open http://localhost:3000. With the seeded cache, plan Diablo Valley College, 2026-2027, and the saved majors: UC Berkeley EECS, UCLA Computer Science, UC San Diego Computer Science, or UC Davis Computer Science & Engineering.
 
-The API reuses `api/.cache`, waits 1.5 seconds between ASSIST requests, and backs off on HTTP 429. The cache stays off git.
+`ASSIST_MODE=sample` serves those same fixtures without writing the cache, and can add a delay for testing. `ASSIST_MODE=live` turns downloads on. Use live mode only after ASSIST agrees. Live requests still wait 1.5 seconds apart, including when several students ask at once.
 
 ## Google sign-in
 
@@ -44,9 +62,12 @@ The API reuses `api/.cache`, waits 1.5 seconds between ASSIST requests, and back
 The original command-line planner still runs from `api/`:
 
 ```
-cd api && python3 transfer_plan.py --from DVC --to "UC Berkeley" EECS
+cd api && python3 seed_saved_cache.py
+python3 transfer_plan.py --from DVC --to "UC Berkeley" EECS
 python3 -m unittest discover -s tests
 ```
+
+The CLI is saved-only by default, same as the API. `--offline` still forces saved-only. `--refresh` works only when `ASSIST_MODE=live`.
 
 ## Limits
 
