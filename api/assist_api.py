@@ -56,6 +56,7 @@ from cache_store import (
     CACHE_MAX_AGE_SECONDS,
     CacheUnavailable,
     FileCacheStore,
+    MemoryCacheStore,
     NullCacheStore,
     build_cache_store,
 )
@@ -102,6 +103,9 @@ class AssistClient:
         self.pacer = pacer or shared_pacer()
         if cache is not None:
             self.cache = cache
+        elif self.mode == SAMPLE and not self.offline:
+            # Sample answers must never reach .cache or the shared table.
+            self.cache = MemoryCacheStore()
         elif use_cache:
             self.cache = build_cache_store()
         else:
@@ -165,6 +169,15 @@ class AssistClient:
         if not answer.get("isSuccessful") or not answer.get("result"):
             raise AssistError(f"ASSIST has no agreement for key {key}")
         return answer["result"]
+
+    def saved_paths(self, paths):
+        """Which of these questions already have a saved answer. Never contacts ASSIST."""
+        if not self.use_cache or self.refresh:
+            return set()
+        try:
+            return self.cache.saved_paths(paths)
+        except CacheUnavailable as error:
+            self._cache_unavailable(error)
 
     def _cache_path(self, path):
         """Where the saved answer for this question lives."""

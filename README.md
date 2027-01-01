@@ -49,7 +49,7 @@ Open http://localhost:3000. With the seeded cache, plan Diablo Valley College, 2
 
 No account is needed. Search goes straight to the plan at its own address. Choices stay in the browser.
 
-`ASSIST_MODE=sample` serves those same fixtures without writing the cache, and can add a delay for testing. `ASSIST_MODE=live` turns downloads on. Use live mode only after ASSIST agrees. Live requests still wait 1.5 seconds apart, including when several students ask at once.
+`ASSIST_MODE=sample` serves those same fixtures without writing the cache. Add `ASSIST_SAMPLE_DELAY=2` to slow each answer down and see the loading screen. `ASSIST_MODE=live` turns downloads on. Use live mode only after ASSIST agrees. Live requests still wait 1.5 seconds apart, including when several students ask at once.
 
 ## Putting the website online
 

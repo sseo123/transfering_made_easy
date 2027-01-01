@@ -20,6 +20,7 @@ import urllib.request
 from pathlib import Path
 
 from request_pacer import shared_pacer
+from settings import sample_delay_seconds
 
 BASE_URL = "https://assist.org"
 USER_AGENT = "assist-transfer-planner/0.1 (personal course-planning tool)"
@@ -231,5 +232,5 @@ def source_for_mode(mode, verbose=False, pacer=None):
     if mode == "live":
         return WebsiteAssistSource(pacer=pacer or shared_pacer(), verbose=verbose)
     if mode == "sample":
-        return SampleAssistSource()
+        return SampleAssistSource(delay_seconds=sample_delay_seconds())
     return SavedOnlyAssistSource()

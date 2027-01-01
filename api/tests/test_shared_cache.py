@@ -179,6 +179,14 @@ class PostgresCache(unittest.TestCase):
         entry = self.store.load_entry("institutions")
         self.assertTrue(entry.is_fresh())
 
+    def test_saved_paths_finds_stale_rows_too(self):
+        self.store.save("institutions", [{"id": 1}])
+        self.store.save("AcademicYears", [{"id": 77}], saved_at=0)
+        self.assertEqual(
+            self.store.saved_paths(["institutions", "AcademicYears", "missing"]),
+            {"institutions", "AcademicYears"},
+        )
+
     def test_stale_row_is_hidden_unless_asked(self):
         self.store.save("institutions", [{"id": 1}], saved_at=time.time() - 8 * 24 * 60 * 60)
         self.assertIsNone(self.store.load("institutions"))

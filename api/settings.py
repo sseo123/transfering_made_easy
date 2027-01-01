@@ -9,8 +9,8 @@ One setting turns downloads on later:
     ASSIST_MODE=live
 
 Leave it unset, or set ASSIST_MODE=saved-only, to keep the default.
-ASSIST_MODE=sample serves the checked-in test fixtures, with an optional
-delay, and still never contacts assist.org.
+ASSIST_MODE=sample serves the checked-in test fixtures and still never
+contacts assist.org. ASSIST_SAMPLE_DELAY=2 makes each answer take 2 seconds.
 """
 
 import os
@@ -37,6 +37,15 @@ def assist_mode(environ=None):
 def downloads_enabled(environ=None):
     """True only when ASSIST_MODE asks for live downloads."""
     return assist_mode(environ) == LIVE
+
+
+def sample_delay_seconds(environ=None):
+    """ASSIST_SAMPLE_DELAY: seconds each sample answer takes, to imitate a slow download."""
+    env = os.environ if environ is None else environ
+    try:
+        return max(0.0, float(env.get("ASSIST_SAMPLE_DELAY") or 0))
+    except ValueError:
+        return 0.0
 
 
 def cache_database_url(environ=None):
