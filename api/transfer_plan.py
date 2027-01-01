@@ -88,8 +88,8 @@ def ask_questions():
 
 
 def run(args):
-    # --offline always stays saved-only. Otherwise ASSIST_MODE decides:
-    # the default never contacts assist.org.
+    # --offline always stays saved-only. Otherwise ASSIST_MODE decides
+    # (live by default).
     client = AssistClient(
         refresh=args.refresh,
         offline=True if args.offline else None,
@@ -97,8 +97,7 @@ def run(args):
     )
     if args.refresh and client.offline:
         raise Problem(
-            "--refresh needs live downloads. Leave saved-only mode with ASSIST_MODE=live "
-            "only after ASSIST grants permission."
+            "--refresh needs live downloads. Remove --offline or set ASSIST_MODE=live."
         )
     service = PlanService(client)
 
@@ -250,7 +249,7 @@ Useful extras:
     --year 2025        use the 2025-2026 agreements instead of the newest
     --offline          do not contact ASSIST; use only previously saved data
     --refresh          ignore saved data and download everything again
-                       (needs ASSIST_MODE=live; saved-only is the default)
+                       (not compatible with --offline or ASSIST_MODE=saved-only)
 
 HOW THE PIECES FIT TOGETHER
 ---------------------------

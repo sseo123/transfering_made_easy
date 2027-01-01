@@ -13,11 +13,11 @@ The command line tool needs Python 3. The web API also needs the packages
 in `requirements.txt`. The shared Postgres cache needs those packages too.
 Local work can keep using the file cache in `.cache` with no database.
 
-## Saved-only mode (the default)
+## ASSIST modes
 
-Until ASSIST grants permission, this tool never contacts assist.org. It
-reads answers already saved in `.cache`. Leave `ASSIST_MODE` unset, or set
-`ASSIST_MODE=saved-only`.
+By default (`ASSIST_MODE=live`), this tool checks `.cache` first and downloads
+missing answers from assist.org. To never contact assist.org and read only
+answers already saved in `.cache`, set `ASSIST_MODE=saved-only`.
 
 If `.cache` is empty, seed the four DVC computing agreements that ship with
 the tests:
@@ -32,7 +32,7 @@ answer stops with an error; it does not download.
 
 `ASSIST_MODE=sample` serves the test fixtures directly and keeps them only in
 memory. They count against the limits below just like real downloads. Add `ASSIST_SAMPLE_DELAY=2` to make each answer take 2 seconds, which
-is how to see the website's loading screen. `ASSIST_MODE=live` turns downloads back on, and only after ASSIST agrees.
+is how to see the website's loading screen.
 
 ## Quick start
 
