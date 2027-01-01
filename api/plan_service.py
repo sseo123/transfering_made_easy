@@ -12,6 +12,7 @@ from agreement_parser import parse_agreement
 from assist_api import current_name
 from assist_source import agreement_path, majors_path
 from merger import build_plan
+from settings import MAX_UNIVERSITIES
 
 
 class PlanProblem(Exception):
@@ -140,7 +141,7 @@ class PlanService:
     def majors(self, college_id, university_id, year_id):
         college = self.institution_or_problem(college_id, True)
         university = self.institution_or_problem(university_id, False)
-        years_by_id, partner_years = self._years(college)
+        years_by_id, partner_years = self._years(college, year_id)
         used_year, found = majors_for(
             self.client, college, university, years_by_id.get(year_id), years_by_id, partner_years
         )
@@ -156,14 +157,9 @@ class PlanService:
         targets: iterable of objects or dicts with university_id and major_key.
         Returns the same plan dict the API already returned.
         """
-        pairs = self.target_pairs(targets)
-        if not pairs:
-            raise PlanProblem("Add at least one university and major.")
-        if len({university_id for university_id, _ in pairs}) != len(pairs):
-            raise PlanProblem("Each university can be chosen only once.")
-
+        pairs = self.chosen_targets(targets)
         college = self.institution_or_problem(college_id, True)
-        years_by_id, partner_years = self._years(college)
+        years_by_id, partner_years = self._years(college, year_id)
         agreements = [
             self._agreement(college, years_by_id, partner_years, year_id, pair) for pair in pairs
         ]
@@ -181,7 +177,16 @@ class PlanService:
         """
         college = self.institution_or_problem(college_id, True)
         (pair,) = self.target_pairs([target])
-        return self._agreement(college, *self._years(college), year_id, pair)
+        return self._agreement(college, *self._years(college, year_id), year_id, pair)
+
+    def require_saved(self, college_id, year_id, targets):
+        """
+        Refuse a plan that would need a download. AgreementLoader is the only
+        way to start one, so no request can get past the visitor limits.
+        """
+        pairs = self.chosen_targets(targets)
+        if len(self.saved_targets(college_id, year_id, pairs)) < len(pairs):
+            raise PlanProblem("Some of these agreements haven't been downloaded yet.", status=409)
 
     def saved_targets(self, college_id, year_id, targets):
         """The (university_id, major_key) pairs that need no download."""
@@ -194,8 +199,10 @@ class PlanService:
         saved = self.client.saved_paths(set().union(*needs.values()))
         return {pair for pair, paths in needs.items() if paths <= saved}
 
-    def _years(self, college):
+    def _years(self, college, year_id):
         years_by_id = {year["id"]: year["fallYear"] for year in self.client.academic_years()}
+        if year_id not in years_by_id:
+            raise PlanProblem(f"No academic year with id {year_id}.", status=404)
         return years_by_id, self.client.partner_years(college["id"])
 
     def _agreement(self, college, years_by_id, partner_years, year_id, pair):
@@ -223,6 +230,17 @@ class PlanService:
         """Parse and merge agreements the CLI has already chosen."""
         agreements = [parse_agreement(self.client.get_agreement(key), key) for key in keys]
         return build_plan(agreements)
+
+    def chosen_targets(self, targets):
+        """target_pairs, for a choice that makes sense as one plan."""
+        pairs = self.target_pairs(targets)
+        if not pairs:
+            raise PlanProblem("Add at least one university and major.")
+        if len(pairs) > MAX_UNIVERSITIES:
+            raise PlanProblem(f"Choose up to {MAX_UNIVERSITIES} universities.")
+        if len({university_id for university_id, _ in pairs}) != len(pairs):
+            raise PlanProblem("Each university can be chosen only once.")
+        return pairs
 
     @staticmethod
     def target_pairs(targets):

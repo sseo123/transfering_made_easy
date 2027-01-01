@@ -31,7 +31,7 @@ here instead. Then run the planner as usual. A question with no saved
 answer stops with an error; it does not download.
 
 `ASSIST_MODE=sample` serves the test fixtures directly and keeps them only in
-memory. Add `ASSIST_SAMPLE_DELAY=2` to make each answer take 2 seconds, which
+memory. They count against the limits below just like real downloads. Add `ASSIST_SAMPLE_DELAY=2` to make each answer take 2 seconds, which
 is how to see the website's loading screen. `ASSIST_MODE=live` turns downloads back on, and only after ASSIST agrees.
 
 ## Quick start
@@ -218,7 +218,9 @@ answer in the `.cache` folder for 7 days.
 
 ASSIST limits how fast you can ask: during development it answered "too many
 requests" after roughly 50 requests in a row. If that happens the tool waits
-and retries twice, then stops with a message. Check ASSIST's terms of use
+and retries twice, then stops with a message. To stay under that, everything
+in one process shares a cap of 40 requests per 15 minutes, and past it the tool
+stops and says so. Check ASSIST's terms of use
 before using this for anything beyond personal planning.
 
 ## The files
@@ -232,10 +234,13 @@ before using this for anything beyond personal planning.
 | `supabase_cache.py` | Postgres `CacheStore`. The API is the only reader and writer. |
 | `apply_cache_migration.py` | Create the cache table, grants, and row level security. |
 | `import_file_cache.py` | Copy a `.cache` folder into the shared table. |
-| `request_pacer.py` | Space out live ASSIST requests, including simultaneous ones. |
+| `request_pacer.py` | Space out live ASSIST requests, including simultaneous ones, and cap them for the whole site. |
+| `visitor_limits.py` | Decide whether a visitor may start a download. |
+| `sliding_window.py` | Count how often something happened lately. Used by the two above. |
+| `front_door.py` | Check the shared secret and the general limit before any route. |
 | `plan_service.py` | Check a request and build the plan. Used by the API and the CLI. |
 | `agreement_loader.py` | Download agreements in the background, and report how each one is going. |
-| `settings.py` | `ASSIST_MODE`: saved-only (default), sample, or live. |
+| `settings.py` | `ASSIST_MODE`: saved-only (default), sample, or live. Every limit, and the shared secret. |
 | `seed_saved_cache.py` | Copy the test fixtures into `.cache` for local saved-only runs. |
 | `server.py` | HTTP routes only. |
 | `agreement_parser.py` | Step 2. Turns one agreement into plain requirements ("MATH 54 needs MATH 194 AND MATH 294"). |
@@ -279,9 +284,11 @@ and asks for the plan once they are done:
 
 Both answer with one entry per university. `state` is `not-started`,
 `waiting`, `downloading`, `ready` or `failed`. A failed entry has a `message`
-for the student, and `can_retry` says whether trying again could help.
+for the student, and `can_retry` says whether trying again could help. At a
+limit, `retry_after` is the seconds until it will.
 Progress lives in memory, so after a restart unfinished downloads read
-`not-started` and need another `POST`.
+`not-started` and need another `POST`. `POST /plan` never downloads an
+agreement: it answers 409 if one isn't saved yet.
 
 A web app can also skip the terminal entirely and call the Python functions:
 
@@ -325,6 +332,57 @@ project exists:
 
 The table has row level security on, and `anon` and `authenticated` have
 no grants and no policies. Browsers cannot read or write it.
+
+## Putting the API online
+
+| Setting | Needed | What it is |
+| --- | --- | --- |
+| `API_SHARED_SECRET` | Yes | A random value of at least 32 characters, such as `openssl rand -hex 32` prints. The website needs the same one. Never put it in git. |
+| `APP_ENV=production` | Except on Render, which is recognized by itself | Makes the server refuse to start without that secret. |
+| `CACHE_BACKEND`, `CACHE_DATABASE_URL` | For the shared cache | See above. |
+| `ASSIST_MODE` | Not until ASSIST agrees | `live` turns downloads on. |
+
+Start it as **one process on one instance**, because the limits live in its memory:
+
+```
+uvicorn server:app --host 0.0.0.0 --port $PORT --workers 1
+```
+
+Say `--workers 1` even though it is the default: Render sets
+`WEB_CONCURRENCY`, which uvicorn otherwise follows. During a deploy the old
+and new instance can overlap for a moment, each with its own counts.
+
+With no secret, for local work, the server answers only the machine it runs on.
+
+### Health and logs
+
+`GET /health` needs no secret and answers `{"ok": true}` while the server is
+running, so use it as the host's health check. With the secret in an
+`X-Transferly-Secret` header it also reports the mode, whether the cache can be
+reached, and how much of the ASSIST allowance is used. Look in the logs for
+`429` (ASSIST refusing), `Whole-site limit`, `cache is unavailable`, and
+`secret` (a request without the right one). Logs never contain a visitor's
+cookie or address.
+
+### Limits
+
+All the numbers are in `settings.py`.
+
+- **Universities per plan:** 5.
+- **New agreements:** 10 an hour for each visitor and 40 for each network. Only
+  a download this visitor starts counts. A saved agreement, one that is already
+  on its way, and one stopped by the whole-site cap don't. One that ASSIST
+  fails to send does, since ASSIST was asked.
+- **Requests to ASSIST, whole site:** 40 per 15 minutes, lists and retries
+  included.
+- **General traffic:** 300 requests a minute for each visitor and 3,000 for
+  each network.
+
+A visitor is a random cookie plus a network address, both passed on by the
+website in headers that count only alongside the secret. `X-Forwarded-For` is
+never read. Both are kept only in memory, scrambled with a key that changes at
+every start, and dropped about a minute after their limit's time is up, so
+within 61 minutes.
 
 ## Where the data comes from
 

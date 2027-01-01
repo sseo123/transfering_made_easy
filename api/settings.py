@@ -1,5 +1,5 @@
 """
-settings.py  --  one place for the ASSIST download switch.
+settings.py  --  the ASSIST download switch, every limit, and the shared secret.
 
 Until ASSIST grants permission, Transferly stays in saved-only mode: it
 reads answers already stored on disk and never contacts assist.org.
@@ -14,6 +14,34 @@ contacts assist.org. ASSIST_SAMPLE_DELAY=2 makes each answer take 2 seconds.
 """
 
 import os
+from typing import NamedTuple
+
+
+class Limit(NamedTuple):
+    """At most `count` in any `seconds`."""
+
+    count: int
+    seconds: int
+
+
+MINUTE = 60
+HOUR = 60 * MINUTE
+
+MAX_UNIVERSITIES = 5
+
+# New downloads only. Opening a saved plan never counts.
+AGREEMENTS_PER_VISITOR = Limit(10, HOUR)
+AGREEMENTS_PER_NETWORK = Limit(40, HOUR)
+
+# Every request to ASSIST, whoever it is for. It began refusing after roughly 50 in a row.
+ASSIST_REQUESTS = Limit(40, 15 * MINUTE)
+SECONDS_BETWEEN_REQUESTS = 1.5
+
+# General traffic. One open loading screen asks about 120 times a minute, and a campus shares a network.
+REQUESTS_PER_VISITOR = Limit(300, MINUTE)
+REQUESTS_PER_NETWORK = Limit(3000, MINUTE)
+
+MIN_SECRET_LENGTH = 32
 
 SAVED_ONLY = "saved-only"
 LIVE = "live"
@@ -70,3 +98,24 @@ def cache_backend(environ=None):
     if cache_database_url(env):
         return "supabase"
     return "file"
+
+
+def api_secret(environ=None):
+    """API_SHARED_SECRET: the password only the website knows. Empty for local work."""
+    env = os.environ if environ is None else environ
+    return (env.get("API_SHARED_SECRET") or "").strip()
+
+
+def in_production(environ=None):
+    """Render sets RENDER by itself. Any other host needs APP_ENV=production."""
+    env = os.environ if environ is None else environ
+    return (env.get("APP_ENV") or "").strip().lower() == "production" or bool(env.get("RENDER"))
+
+
+def check_production(environ=None):
+    """Stop the server from starting online where anyone could use it."""
+    if in_production(environ) and len(api_secret(environ)) < MIN_SECRET_LENGTH:
+        raise RuntimeError(
+            f"Set API_SHARED_SECRET to a random value of at least {MIN_SECRET_LENGTH} characters, "
+            "and give the website the same one. Without it anyone could use this API."
+        )
