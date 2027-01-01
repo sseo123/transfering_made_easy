@@ -6,8 +6,8 @@ const CHECK_EVERY_MS = 500;
 const MISSES_ALLOWED = 12;
 
 type Options = {
-  /** Start (or retry) only this school. The others are followed as they are. */
-  only?: PlanTarget;
+  /** Start (or retry) only these schools. The others are followed as they are. */
+  only?: PlanTarget[];
   onChange: (downloads: Download[]) => void;
   signal: AbortSignal;
   start?: typeof startDownloads;
@@ -34,7 +34,7 @@ export async function followDownloads(
 
   let downloads: Download[];
   try {
-    downloads = await startThese(only ? [only] : inputs.targets);
+    downloads = await startThese(only ?? inputs.targets);
   } catch (error) {
     if (error instanceof RequestError && error.status === 404) return null;
     throw error;

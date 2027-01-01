@@ -10,7 +10,7 @@ const inputs: PlanInputs = { college_id: 114, year_id: 77, targets: [BERKELEY, D
 type State = Download["state"];
 
 const report = (...states: State[]): Download[] =>
-  inputs.targets.map((target, index) => ({ ...target, state: states[index], message: "", can_retry: false }));
+  inputs.targets.map((target, index) => ({ ...target, state: states[index], message: "", can_retry: false, retryAt: null }));
 
 /** Plays back one answer per call. An Error is thrown instead. */
 function playback(...answers: (Download[] | Error)[]) {
@@ -23,7 +23,7 @@ function playback(...answers: (Download[] | Error)[]) {
   });
 }
 
-function follow(start: ReturnType<typeof playback>, check: ReturnType<typeof playback>, only?: typeof DAVIS) {
+function follow(start: ReturnType<typeof playback>, check: ReturnType<typeof playback>, only?: PlanInputs["targets"]) {
   const seen: State[][] = [];
   const result = followDownloads(inputs, {
     only,
@@ -56,7 +56,7 @@ describe("followDownloads", () => {
 
   it("starts only the school being retried, and keeps following the rest", async () => {
     const start = playback(report("waiting", "waiting").slice(1));
-    const { result } = follow(start, playback(report("downloading", "waiting"), report("ready", "ready")), DAVIS);
+    const { result } = follow(start, playback(report("downloading", "waiting"), report("ready", "ready")), [DAVIS]);
     await result;
     expect(start.mock.calls[0][0].targets).toEqual([DAVIS]);
   });

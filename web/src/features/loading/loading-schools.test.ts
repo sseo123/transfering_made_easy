@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { Download } from "@/lib/api";
-import { loadingSchools, longWaitNote, progressSentence, readyCount } from "./loading-schools";
+import { loadingSchools, longWaitNote, progressSentence, readyCount, stateWord } from "./loading-schools";
 
 const targets = [79, 117, 89].map((university_id) => ({ university_id, major_key: `major-${university_id}` }));
 const names = new Map([[79, "UC Berkeley"], [117, "UC Los Angeles"], [89, "UC Davis"]]);
 
 function schools(states: Download["state"][] | null, finished = false) {
   const downloads =
-    states?.map((state, index) => ({ ...targets[index], state, message: "", can_retry: false })) ?? null;
+    states?.map((state, index) => ({ ...targets[index], state, message: "", can_retry: false, retryAt: null })) ?? null;
   return loadingSchools(targets.slice(0, states?.length ?? 3), { downloads, reported: Boolean(states), finished, names });
 }
 
@@ -33,6 +33,22 @@ describe("the words", () => {
       "1 of 3 agreements ready. Getting UC Los Angeles. Couldn't get UC Davis.",
     );
     expect(progressSentence(schools(["ready", "waiting"]))).toBe("1 of 2 agreements ready.");
+  });
+
+  it("say when a limit lets the student try again", () => {
+    const retryAt = new Date(2027, 0, 5, 15, 44, 10).getTime();
+    const downloads = targets.map((target, index) => ({
+      ...target,
+      state: index ? ("failed" as const) : ("ready" as const),
+      message: index ? "You've reached the limit." : "",
+      can_retry: Boolean(index),
+      retryAt: index ? retryAt + index * 60_000 : null,
+    }));
+    const limited = loadingSchools(targets, { downloads, reported: true, finished: false, names });
+    expect(limited.map(stateWord)).toEqual(["Ready", "Not yet", "Not yet"]);
+    expect(progressSentence(limited).replace(/\s/g, " ")).toBe(
+      "1 of 3 agreements ready. Couldn't get UC Los Angeles and UC Davis. You've reached the limit. Try again at 3:47 PM.",
+    );
   });
 
   it("don't count a single school", () => {

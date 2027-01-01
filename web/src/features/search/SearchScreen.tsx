@@ -6,8 +6,11 @@ import { APP_NAME } from "@/lib/app";
 import { Combobox } from "@/components/ui/Combobox";
 import { Button } from "@/components/ui/Button";
 import { Section } from "@/components/ui/Section";
+import { LimitNotice } from "@/components/ui/LimitNotice";
 import { Notice } from "@/components/ui/Notice";
+import { limitedGroup } from "@/lib/limits";
 import { parsePlanSearch, planHref, PlanInputs } from "@/lib/plan-address";
+import { shortSchool } from "@/lib/plan-model";
 import { useSearchOptions } from "@/features/search/useSearchOptions";
 import { readLastPlan, rememberLastPlan } from "@/features/plan/useSelections";
 
@@ -21,6 +24,17 @@ export function SearchScreen() {
   useEffect(() => {
     setLastPlan(readLastPlan());
   }, []);
+
+  const limited = limitedGroup(
+    search.rows.map(({ universityId, limit }, index) => {
+      const school = search.universities.find(({ id }) => id === Number(universityId));
+      return {
+        name: school ? shortSchool(school.name) : `University ${index + 1}`,
+        message: limit?.message ?? "",
+        retryAt: limit?.retryAt ?? null,
+      };
+    }),
+  );
 
   function generate() {
     if (!search.inputs) return;
@@ -109,13 +123,31 @@ export function SearchScreen() {
           ))}
         </div>
         <div className="mt-6">
-          <Button variant="dashed" onClick={search.addUniversity}>
-            + Add another university
-          </Button>
+          {search.rows.length < search.maxUniversities ? (
+            <Button variant="dashed" onClick={search.addUniversity}>
+              + Add another university
+            </Button>
+          ) : (
+            <Notice>
+              You can compare up to {search.maxUniversities} universities at a time.
+              {search.rows.length > search.maxUniversities &&
+                ` Remove ${search.rows.length - search.maxUniversities} to continue.`}
+            </Notice>
+          )}
         </div>
       </Section>
 
-      {search.error && <p className="mt-4 text-sm text-neutral-800">{search.error}</p>}
+      {limited && (
+        <div role="status" className="mt-5">
+          <LimitNotice group={limited} />
+        </div>
+      )}
+
+      {search.error && (
+        <div role="alert" className="mt-5">
+          <Notice tone="strong">{search.error}</Notice>
+        </div>
+      )}
 
       <div className="mt-6">
         <Button className="w-full" disabled={!search.complete} onClick={generate}>

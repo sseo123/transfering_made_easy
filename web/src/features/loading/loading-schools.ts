@@ -1,4 +1,5 @@
 import type { Download } from "@/lib/api";
+import { limitedGroup, nameList, tryAgainAt } from "@/lib/limits";
 import type { PlanTarget } from "@/lib/plan-address";
 
 /** One line on the loading screen. */
@@ -8,6 +9,8 @@ export type LoadingSchool = {
   state: "waiting" | "downloading" | "ready" | "failed";
   message: string;
   canRetry: boolean;
+  /** Set when a limit is why it failed: the moment it can be tried again. */
+  retryAt: number | null;
 };
 
 type Progress = {
@@ -28,22 +31,19 @@ export function loadingSchools(targets: PlanTarget[], { downloads, reported, fin
       state: state === "not-started" ? "waiting" : state,
       message: download?.message ?? "",
       canRetry: download?.can_retry ?? false,
+      retryAt: download?.retryAt ?? null,
     };
   });
 }
 
-export const STATE_WORDS: Record<LoadingSchool["state"], string> = {
+const STATE_WORDS: Record<LoadingSchool["state"], string> = {
   waiting: "Waiting",
   downloading: "Getting",
   ready: "Ready",
   failed: "Failed",
 };
 
-const listOf = new Intl.ListFormat("en", { type: "conjunction" });
-
-function named(schools: LoadingSchool[], state: LoadingSchool["state"]) {
-  return listOf.format(schools.filter((school) => school.state === state).map((school) => school.name));
-}
+export const stateWord = ({ state, retryAt }: LoadingSchool) => (retryAt ? "Not yet" : STATE_WORDS[state]);
 
 const ONE_SCHOOL_WORDS: Record<LoadingSchool["state"], string> = {
   waiting: "Getting the agreement",
@@ -60,13 +60,15 @@ export function readyCount(schools: LoadingSchool[]) {
 
 /** The whole picture in words, for people who can't see the lines. */
 export function progressSentence(schools: LoadingSchool[]) {
-  const getting = named(schools, "downloading");
-  const failed = named(schools, "failed");
+  const getting = nameList(schools.filter(({ state }) => state === "downloading"));
+  const failed = nameList(schools.filter(({ state }) => state === "failed"));
+  const limited = limitedGroup(schools);
   const alone = schools.length === 1 && (getting || failed);
   return [
     ...(alone ? [] : [`${readyCount(schools)}.`]),
     ...(getting ? [`Getting ${getting}.`] : []),
     ...(failed ? [`Couldn't get ${failed}.`] : []),
+    ...(limited ? [limited.message, tryAgainAt(limited.retryAt)] : []),
   ].join(" ");
 }
 

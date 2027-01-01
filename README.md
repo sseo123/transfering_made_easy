@@ -49,6 +49,17 @@ No account is needed. Search goes straight to the plan at its own address. Choic
 
 `ASSIST_MODE=sample` serves those same fixtures without writing the cache, and can add a delay for testing. `ASSIST_MODE=live` turns downloads on. Use live mode only after ASSIST agrees. Live requests still wait 1.5 seconds apart, including when several students ask at once.
 
+## Putting the website online
+
+| Setting | What it is |
+| --- | --- |
+| `API_URL` | The API's address. Use `https`, because the secret travels with every request. |
+| `API_SHARED_SECRET` | The same random value as on the API's host. Never put it in git. Leave it out locally. |
+
+On Vercel, keep "Enable access to System Environment Variables" on. The website believes a visitor's network address only when Vercel wrote it. Without `VERCEL=1` it passes on none, and every visitor then shares one network limit.
+
+The website gives each browser a random `transferly_visitor` cookie that lasts a day, so the API can count that visitor's new downloads. The limits are set in `api/settings.py`.
+
 ## Planner CLI
 
 The original command-line planner still runs from `api/`:

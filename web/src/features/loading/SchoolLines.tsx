@@ -1,5 +1,5 @@
 import styles from "./loading.module.css";
-import { STATE_WORDS, type LoadingSchool } from "./loading-schools";
+import { stateWord, type LoadingSchool } from "./loading-schools";
 
 /** Across, the drawing is 0 to 100 and stretches to fit. Down, the lines meet at MEET and end at END. */
 const MEET = 100;
@@ -26,7 +26,7 @@ export function SchoolLines({ schools, merging }: { schools: LoadingSchool[]; me
             style={{ "--to-center": `${((count - 1) / 2 - index) * 100}%` } as React.CSSProperties}
           >
             <span className="block break-words text-xs font-medium leading-4 sm:text-sm sm:leading-5">{school.name}</span>
-            <span className="mt-0.5 block text-[11px] text-neutral-600">{STATE_WORDS[school.state]}</span>
+            <span className="mt-0.5 block text-[11px] text-neutral-600">{stateWord(school)}</span>
           </li>
         ))}
       </ul>
