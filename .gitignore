@@ -17,5 +17,3 @@ web/node_modules/
 web/.next/
 web/.env
 web/.env.local
-web/prisma/*.db
-web/prisma/*.db-journal

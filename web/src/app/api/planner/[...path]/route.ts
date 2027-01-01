@@ -1,29 +1,32 @@
 import { NextRequest, NextResponse } from "next/server";
-import { plannerFetch } from "@/lib/planner";
+import { plannerFetch, PlannerError } from "@/lib/planner";
+import { readVisitor, rememberVisitor } from "@/lib/visitor";
 
-export async function GET(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
-  const { path } = await context.params;
-  const search = request.nextUrl.search;
-  try {
-    const data = await plannerFetch(`/${path.join("/")}${search}`);
-    return NextResponse.json(data);
-  } catch (error) {
-    const err = error as Error & { status?: number; detail?: unknown };
-    return NextResponse.json({ message: err.message, detail: err.detail }, { status: err.status || 502 });
-  }
-}
+/** Everything the website may ask the API for. Anything else stops here. */
+const ROUTES: Record<string, string[]> = {
+  GET: ["limits", "years", "colleges", "universities", "majors", "downloads"],
+  POST: ["plan", "downloads"],
+};
 
-export async function POST(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
-  const { path } = await context.params;
-  if (path.join("/") !== "plan") {
+async function answer(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
+  const route = (await context.params).path.join("/");
+  if (!ROUTES[request.method]?.includes(route)) {
     return NextResponse.json({ message: "Unknown planner request." }, { status: 404 });
   }
+  const visitor = readVisitor(request);
+  const response = await forward(`/${route}${request.nextUrl.search}`, request, visitor);
+  rememberVisitor(response, visitor);
+  return response;
+}
+
+async function forward(path: string, request: NextRequest, visitor: ReturnType<typeof readVisitor>) {
   try {
-    const body = await request.json();
-    const data = await plannerFetch("/plan", { method: "POST", body: JSON.stringify(body) });
-    return NextResponse.json(data);
+    const init = request.method === "POST" ? { method: "POST", body: await request.text() } : undefined;
+    return NextResponse.json(await plannerFetch(path, visitor, init));
   } catch (error) {
-    const err = error as Error & { status?: number; detail?: unknown };
-    return NextResponse.json({ message: err.message, detail: err.detail }, { status: err.status || 502 });
+    if (!(error instanceof PlannerError)) throw error;
+    return NextResponse.json({ message: error.message, retry_after: error.retryAfter }, { status: error.status });
   }
 }
+
+export { answer as GET, answer as POST };

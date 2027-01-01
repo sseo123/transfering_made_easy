@@ -242,6 +242,8 @@ before using this for anything beyond personal planning.
 | `merger.py` | Step 3. Combines the universities into cards using the rules above. |
 | `display.py` | Step 4. Prints the cards. |
 | `finder.py` | Matches what you type ("UCB", "EECS") to ASSIST's official names. |
+| `course_codes.py` | Writes a course code one way, so "MATH-193" and "MATH 193" match. |
+| `prerequisite_source.py` | Where prerequisite rules will plug in. Knows none yet. |
 | `tests/` | Automatic checks, including saved copies of four real agreements. |
 | `.cache/` | Saved answers from ASSIST. Safe to delete. |
 | `UCD_agreement.json`, `explore.py` | The original experiments (see below). |
@@ -257,9 +259,12 @@ Every file starts with a plain-English explanation of what it does.
   (`course`, `and`, `choice`), `options` (what to take; each option is a list
   of courses that go together), `tags`, `members` (each university's own
   requirement with its full option list and ASSIST rows), `overlaps`,
-  `covered`.
+  `covered`. Each member has an `id` that stays the same between downloads,
+  so choices can be saved against it (card `number`s change when a university
+  is added).
 - `unavailable`, `review` – the two side lists.
-- `courses` – title and units for every community college course mentioned.
+- `courses` – title, units and subject for every community college course
+  mentioned.
 - `summary` – the headline numbers.
 
 ### Downloads in the background
@@ -297,7 +302,7 @@ data = plan.to_dict()
 python3 -m unittest discover -s tests
 ```
 
-This runs the checks without touching the internet. They cover each merge rule
+This runs every check without touching the internet. They cover each merge rule
 on a small made-up example, and the real DVC agreements for UC Berkeley EECS,
 UCLA Computer Science, UC San Diego Computer Science and UC Davis Computer
 Science & Engineering, compared by hand against assist.org.
