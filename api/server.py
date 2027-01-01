@@ -11,7 +11,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from assist_api import AssistClient, AssistError
+from cache_store import CacheUnavailable
 from plan_service import PlanProblem, PlanService
+from settings import assist_mode, cache_backend
 
 app = FastAPI(title="Transferly planner")
 app.add_middleware(
@@ -54,7 +56,17 @@ def run_service(action):
 @app.get("/health")
 def health():
     current = client()
-    return {"ok": True, "mode": "saved-only" if current.offline else current.mode}
+    cache_ok = True
+    try:
+        current.cache.ping()
+    except CacheUnavailable:
+        cache_ok = False
+    return {
+        "ok": cache_ok,
+        "mode": "saved-only" if current.offline else current.mode,
+        "cache": cache_backend(),
+        "assist_mode": assist_mode(),
+    }
 
 
 @app.get("/years")

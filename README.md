@@ -35,7 +35,9 @@ Check it:
 curl http://127.0.0.1:8000/health
 ```
 
-The health response includes `"mode": "saved-only"`. A missing saved answer returns an error and still does not download anything.
+The health response includes `"mode": "saved-only"` and `"cache": "file"` unless the shared Postgres cache is configured. A missing saved answer returns an error and still does not download anything.
+
+The shared cache is optional for local work. See `api/README.md` and `supabase/README.md` for the migration and the import of saved files.
 
 Web, in a second terminal:
 

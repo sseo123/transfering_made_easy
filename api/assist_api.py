@@ -36,6 +36,7 @@ ASSIST_MODE=live.
 """
 
 import sys
+import threading
 from pathlib import Path
 
 from assist_source import (
@@ -53,8 +54,10 @@ from assist_source import (
 )
 from cache_store import (
     CACHE_MAX_AGE_SECONDS,
+    CacheUnavailable,
     FileCacheStore,
     NullCacheStore,
+    build_cache_store,
 )
 from request_pacer import SECONDS_BETWEEN_REQUESTS, RequestPacer, shared_pacer
 from settings import LIVE, SAMPLE, assist_mode
@@ -100,9 +103,11 @@ class AssistClient:
         if cache is not None:
             self.cache = cache
         elif use_cache:
-            self.cache = FileCacheStore()
+            self.cache = build_cache_store()
         else:
             self.cache = NullCacheStore()
+        self._flights = {}
+        self._flight_lock = threading.Lock()
         if source is not None:
             self.source = source
         elif self.offline:
@@ -166,16 +171,37 @@ class AssistClient:
         store = self.cache if isinstance(self.cache, FileCacheStore) else FileCacheStore()
         return store.path_for(path)
 
+    def _cache_unavailable(self, error):
+        raise AssistError(
+            "The shared agreement cache is unavailable. Try again in a moment."
+        ) from error
+
+    def _load_entry(self, path):
+        if not self.use_cache:
+            return None
+        try:
+            return self.cache.load_entry(path)
+        except CacheUnavailable as error:
+            self._cache_unavailable(error)
+
     def _read_cache(self, path):
         if not self.use_cache or self.refresh:
             return None
+        entry = self._load_entry(path)
+        if entry is None:
+            return None
         ignore_age = self.offline or self.mode == SAMPLE
-        return self.cache.load(path, ignore_age=ignore_age)
+        if ignore_age or entry.is_fresh():
+            return entry.answer
+        return None
 
     def _write_cache(self, path, answer):
         if not self.use_cache:
             return
-        self.cache.save(path, answer)
+        try:
+            self.cache.save(path, answer)
+        except CacheUnavailable as error:
+            self._cache_unavailable(error)
 
     def _wait_politely(self):
         self.pacer.wait()
@@ -195,11 +221,28 @@ class AssistClient:
 
     def _get(self, path, _new_token_tried=False, _rate_limit_tries=0):
         """Ask ASSIST one question (or read the saved answer)."""
-        cached = self._read_cache(path)
-        if cached is not None:
+        if self.refresh:
+            if self.offline:
+                raise AssistError(
+                    "Offline mode: there is no saved copy of this ASSIST data yet. "
+                    f"Saved-only mode never contacts assist.org. ({path})"
+                )
+            return self._fetch_singleflight(path)
+
+        entry = self._load_entry(path)
+        ignore_age = self.offline or self.mode == SAMPLE
+        if entry is not None and (ignore_age or entry.is_fresh()):
             if self.verbose:
                 print(f"  [saved copy] {path}", file=sys.stderr)
-            return cached
+            return entry.answer
+
+        stale = entry.answer if entry is not None else None
+        if stale is not None:
+            if self.verbose:
+                print(f"  [saved copy, refreshing] {path}", file=sys.stderr)
+            if not self.offline:
+                self._start_background_refresh(path)
+            return stale
 
         if self.offline:
             raise AssistError(
@@ -207,11 +250,85 @@ class AssistClient:
                 f"Saved-only mode never contacts assist.org. ({path})"
             )
 
-        if self.verbose and not isinstance(self.source, WebsiteAssistSource):
-            print(f"  [asking source] {path}", file=sys.stderr)
-        answer = self.source.fetch(path)
-        self._write_cache(path, answer)
-        return answer
+        return self._fetch_singleflight(path)
+
+    def _start_background_refresh(self, path):
+        with self._flight_lock:
+            if path in self._flights:
+                return
+        thread = threading.Thread(
+            target=self._refresh_quietly,
+            args=(path,),
+            daemon=True,
+            name=f"assist-refresh-{path[:24]}",
+        )
+        thread.start()
+
+    def _refresh_quietly(self, path):
+        try:
+            self._fetch_singleflight(path, serve_stale_on_error=True)
+        except Exception:
+            return
+
+    def _fetch_singleflight(self, path, serve_stale_on_error=False):
+        """One fetch fills the row. Other waiters for the same path share it."""
+        with self._flight_lock:
+            flight = self._flights.get(path)
+            leader = flight is None
+            if leader:
+                flight = _Flight()
+                self._flights[path] = flight
+
+        if not leader:
+            flight.event.wait()
+            if flight.error is not None:
+                if serve_stale_on_error:
+                    entry = self._load_entry(path)
+                    if entry is not None:
+                        return entry.answer
+                raise flight.error
+            return flight.answer
+
+        try:
+            stale = None
+            if not self.refresh:
+                entry = self._load_entry(path)
+                ignore_age = self.offline or self.mode == SAMPLE
+                if entry is not None and (ignore_age or entry.is_fresh()):
+                    flight.answer = entry.answer
+                    return entry.answer
+                if entry is not None:
+                    stale = entry.answer
+
+            if self.verbose and not isinstance(self.source, WebsiteAssistSource):
+                print(f"  [asking source] {path}", file=sys.stderr)
+            try:
+                answer = self.source.fetch(path)
+            except AssistError:
+                if stale is not None:
+                    flight.answer = stale
+                    return stale
+                raise
+            self._write_cache(path, answer)
+            flight.answer = answer
+            return answer
+        except Exception as error:
+            flight.error = error
+            raise
+        finally:
+            flight.event.set()
+            with self._flight_lock:
+                if self._flights.get(path) is flight:
+                    del self._flights[path]
+
+
+class _Flight:
+    """Waiters block on event until the leader stores answer or error."""
+
+    def __init__(self):
+        self.event = threading.Event()
+        self.answer = None
+        self.error = None
 
 
 def institution_names(institution):

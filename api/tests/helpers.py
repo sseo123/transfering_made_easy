@@ -7,8 +7,15 @@ which are exact copies of what ASSIST sent on the day this tool was written
 """
 
 import json
+import os
 import sys
 from pathlib import Path
+
+# Existing tests expect the local file cache. Shared-cache tests set the
+# database URL themselves.
+os.environ.pop("CACHE_DATABASE_URL", None)
+os.environ.pop("SUPABASE_DATABASE_URL", None)
+os.environ.pop("CACHE_BACKEND", None)
 
 # Let the tests import the program's files from the folder above this one.
 ROOT = Path(__file__).resolve().parent.parent

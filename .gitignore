@@ -6,6 +6,8 @@ api/.cache/
 __pycache__/
 *.pyc
 api/.venv/
+api/.env
+.env
 
 # Plans exported with --json
 plan.json
