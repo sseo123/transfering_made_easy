@@ -14,6 +14,45 @@ from helpers import by_label, real_agreement
 from agreement_parser import _all_of, _n_of, _signal, _tidy, parse_agreement
 
 
+REAL_AGREEMENTS = ("dvc_to_ucb_eecs", "dvc_to_ucd_cse", "dvc_to_ucla_cs", "dvc_to_ucsd_cs")
+
+
+class RequirementIds(unittest.TestCase):
+    def test_ids_are_unique_across_the_real_agreements(self):
+        ids = [r.id for name in REAL_AGREEMENTS for r in real_agreement(name).requirements]
+        self.assertTrue(all(ids))
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def test_ids_do_not_depend_on_the_year_or_the_college_courses(self):
+        saved = helpers.load("dvc_to_ucd_cse.json")
+        before = [r.id for r in parse_agreement(saved["result"], saved["key"]).requirements]
+        changed = json.loads(json.dumps(saved["result"]))
+        changed["academicYear"] = {"id": 78, "code": "2027-2028"}
+        changed["articulations"] = []
+        after = parse_agreement(changed, "another-key").requirements
+        self.assertEqual([r.id for r in after], before)
+        self.assertTrue(all(r.options == [] for r in after))
+
+    def test_two_identical_requirements_still_get_different_ids(self):
+        saved = helpers.load("dvc_to_ucb_eecs.json")
+        doubled = json.loads(json.dumps(saved["result"]))
+        assets = doubled["templateAssets"]
+        assets = json.loads(assets) if isinstance(assets, str) else assets
+        doubled["templateAssets"] = assets + assets
+        ids = [r.id for r in parse_agreement(doubled).requirements]
+        self.assertEqual(len(ids), 30)
+        self.assertEqual(len(set(ids)), 30)
+
+
+class CourseSubjects(unittest.TestCase):
+    def test_every_course_carries_the_name_assist_gives_its_subject(self):
+        courses = real_agreement("dvc_to_ucb_eecs").courses
+        self.assertEqual(courses["MATH 192"].subject, "Mathematics")
+        self.assertEqual(courses["PHILO 130"].subject, "Philosophy")
+        for name in REAL_AGREEMENTS:
+            self.assertTrue(all(c.subject for c in real_agreement(name).courses.values()), name)
+
+
 class BerkeleyEECS(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
