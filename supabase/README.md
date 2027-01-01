@@ -24,5 +24,4 @@ The same SQL also runs on local Postgres. It creates `anon`,
 CACHE_DATABASE_URL='postgresql://...' python3 import_file_cache.py --from /path/to/api/.cache
 ```
 
-Then set `CACHE_BACKEND=supabase` on the API. Leave `ASSIST_MODE` unset
-until ASSIST grants permission.
+Then set `CACHE_BACKEND=supabase` on the API.

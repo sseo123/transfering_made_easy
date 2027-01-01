@@ -11,11 +11,11 @@ cd api && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 cd web && cp .env.example .env.local && npm install
 ```
 
-## Start in saved-only mode
+## Start
 
-Until ASSIST grants permission, the API and the command line tool stay in **saved-only** mode. They read answers already stored in `api/.cache` and never contact assist.org. That is the default: leave `ASSIST_MODE` unset.
+The API and command line tool default to **live** mode: they check `api/.cache` first and download missing agreements from assist.org. Set `ASSIST_MODE=saved-only` to never contact assist.org.
 
-This checkout does not include Shawn's full cache. Seed the four saved DVC computing agreements from the test fixtures:
+If you want to run offline without downloading, seed the four saved DVC computing agreements from the test fixtures:
 
 ```
 cd api && python3 seed_saved_cache.py
@@ -35,7 +35,7 @@ Check it:
 curl http://127.0.0.1:8000/health
 ```
 
-Locally the health response includes `"mode": "saved-only"` and `"cache": "file"` unless the shared Postgres cache is configured. A missing saved answer returns an error and still does not download anything.
+Locally the health response includes `"mode": "live"` and `"cache": "file"` unless the shared Postgres cache or `ASSIST_MODE` is configured.
 
 No secret is needed for local work, and without one the API answers only this machine. Online it refuses to start without `API_SHARED_SECRET`. `api/README.md` has that and the limits, whose numbers are all in `api/settings.py`.
 
@@ -51,7 +51,7 @@ Open http://localhost:3000. With the seeded cache, plan Diablo Valley College, 2
 
 No account is needed. Search goes straight to the plan at its own address. Choices stay in the browser.
 
-`ASSIST_MODE=sample` serves those same fixtures without writing the cache. Add `ASSIST_SAMPLE_DELAY=2` to slow each answer down and see the loading screen. `ASSIST_MODE=live` turns downloads on. Use live mode only after ASSIST agrees. Live requests still wait 1.5 seconds apart, including when several students ask at once.
+`ASSIST_MODE=sample` serves those same fixtures without writing the cache. Add `ASSIST_SAMPLE_DELAY=2` to slow each answer down and see the loading screen. Live requests wait 1.5 seconds apart, including when several students ask at once.
 
 ## Putting the website online
 
@@ -74,7 +74,7 @@ python3 transfer_plan.py --from DVC --to "UC Berkeley" EECS
 python3 -m unittest discover -s tests
 ```
 
-The CLI is saved-only by default, same as the API. `--offline` still forces saved-only. `--refresh` works only when `ASSIST_MODE=live`.
+The CLI defaults to live mode, same as the API. `--offline` or `ASSIST_MODE=saved-only` forces saved-only mode.
 
 ## Limits
 

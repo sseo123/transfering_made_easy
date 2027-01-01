@@ -113,7 +113,7 @@ class OfficialApiAssistSource(AssistSource):
     def fetch(self, path):
         raise AssistError(
             "The official ASSIST API is not wired up yet. "
-            "Keep saved-only mode, or use the website source after permission."
+            "Use live or saved-only mode instead."
         )
 
 
@@ -256,7 +256,7 @@ class WebsiteAssistSource(AssistSource):
 
 
 def source_for_mode(mode, verbose=False, pacer=None):
-    """Build the AssistSource that matches ASSIST_MODE, or saved-only."""
+    """Build the AssistSource that matches ASSIST_MODE, or live."""
     if mode == "live":
         return WebsiteAssistSource(pacer=pacer or shared_pacer(), verbose=verbose)
     if mode == "sample":

@@ -42,14 +42,15 @@ def sample_client(delay_seconds=0):
 
 
 class Settings(unittest.TestCase):
-    def test_saved_only_is_the_default(self):
-        self.assertEqual(assist_mode({}), SAVED_ONLY)
-        self.assertEqual(assist_mode({"ASSIST_MODE": ""}), SAVED_ONLY)
-        self.assertEqual(assist_mode({"ASSIST_MODE": "saved-only"}), SAVED_ONLY)
-        self.assertEqual(assist_mode({"ASSIST_MODE": "nope"}), SAVED_ONLY)
-
-    def test_one_setting_turns_downloads_on(self):
+    def test_live_is_the_default(self):
+        self.assertEqual(assist_mode({}), LIVE)
+        self.assertEqual(assist_mode({"ASSIST_MODE": ""}), LIVE)
         self.assertEqual(assist_mode({"ASSIST_MODE": "live"}), LIVE)
+        self.assertEqual(assist_mode({"ASSIST_MODE": "nope"}), LIVE)
+
+    def test_saved_only_and_sample_modes(self):
+        self.assertEqual(assist_mode({"ASSIST_MODE": "saved-only"}), SAVED_ONLY)
+        self.assertEqual(assist_mode({"ASSIST_MODE": "offline"}), SAVED_ONLY)
         self.assertEqual(assist_mode({"ASSIST_MODE": "SAMPLE"}), SAMPLE)
 
 
@@ -78,9 +79,9 @@ class PacerSpacing(unittest.TestCase):
             self.assertGreaterEqual(gap, interval * 0.8, gaps)
 
 
-class SavedOnlyDefault(unittest.TestCase):
-    def test_default_client_never_opens_the_network(self):
-        with mock.patch.dict("os.environ", {}, clear=False), \
+class LiveDefault(unittest.TestCase):
+    def test_saved_only_mode_never_opens_the_network(self):
+        with mock.patch.dict("os.environ", {"ASSIST_MODE": "saved-only"}, clear=False), \
                 mock.patch.object(urllib.request, "urlopen", side_effect=AssertionError("network")), \
                 mock.patch("urllib.request.build_opener", side_effect=AssertionError("network")):
             client = AssistClient(cache=MemoryCacheStore())
@@ -90,11 +91,10 @@ class SavedOnlyDefault(unittest.TestCase):
                 client.institutions()
             self.assertIn("Saved-only mode", str(raised.exception))
 
-    def test_offline_false_still_follows_saved_only_default(self):
-        client = AssistClient(offline=False, cache=MemoryCacheStore())
-        self.assertTrue(client.offline)
-        with self.assertRaises(AssistError):
-            client.institutions()
+    def test_default_client_uses_live_mode(self):
+        with mock.patch.dict("os.environ", {}, clear=False):
+            client = AssistClient(cache=MemoryCacheStore())
+            self.assertFalse(client.offline)
 
     def test_saved_copy_is_served_without_a_source_fetch(self):
         cache = MemoryCacheStore()

@@ -1,16 +1,12 @@
 """
 settings.py  --  the ASSIST download switch, every limit, and the shared secret.
 
-Until ASSIST grants permission, Transferly stays in saved-only mode: it
-reads answers already stored on disk and never contacts assist.org.
+By default, Transferly uses live mode: it checks the cache first and
+downloads missing agreements from assist.org when needed.
 
-One setting turns downloads on later:
-
-    ASSIST_MODE=live
-
-Leave it unset, or set ASSIST_MODE=saved-only, to keep the default.
-ASSIST_MODE=sample serves the checked-in test fixtures and still never
-contacts assist.org. ASSIST_SAMPLE_DELAY=2 makes each answer take 2 seconds.
+Set ASSIST_MODE=saved-only to read only answers already stored on disk, or
+ASSIST_MODE=sample to serve the checked-in test fixtures without contacting
+assist.org. ASSIST_SAMPLE_DELAY=2 makes each answer take 2 seconds.
 """
 
 import os
@@ -47,19 +43,19 @@ SAVED_ONLY = "saved-only"
 LIVE = "live"
 SAMPLE = "sample"
 
-_LIVE_VALUES = {LIVE, "download", "downloads", "online"}
+_SAVED_ONLY_VALUES = {SAVED_ONLY, "offline"}
 _SAMPLE_VALUES = {SAMPLE, "fixtures", "fixture"}
 
 
 def assist_mode(environ=None):
-    """Return saved-only, live, or sample. Unknown values stay saved-only."""
+    """Return live, saved-only, or sample. Unknown values default to live."""
     env = os.environ if environ is None else environ
-    raw = (env.get("ASSIST_MODE") or SAVED_ONLY).strip().lower()
-    if raw in _LIVE_VALUES:
-        return LIVE
+    raw = (env.get("ASSIST_MODE") or LIVE).strip().lower()
+    if raw in _SAVED_ONLY_VALUES:
+        return SAVED_ONLY
     if raw in _SAMPLE_VALUES:
         return SAMPLE
-    return SAVED_ONLY
+    return LIVE
 
 
 def downloads_enabled(environ=None):
