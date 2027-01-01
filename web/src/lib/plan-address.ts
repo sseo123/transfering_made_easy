@@ -41,11 +41,13 @@ export function parsePlanSearch(params: URLSearchParams): PlanInputs | null {
   return { college_id, year_id, targets };
 }
 
+export const targetAddress = (target: PlanTarget) => `${target.university_id}:${target.major_key}`;
+
 export function planSearch(inputs: PlanInputs): string {
   const params = new URLSearchParams();
   params.set("college", String(inputs.college_id));
   params.set("year", String(inputs.year_id));
-  for (const target of inputs.targets) params.append("to", `${target.university_id}:${target.major_key}`);
+  for (const target of inputs.targets) params.append("to", targetAddress(target));
   return params.toString();
 }
 
