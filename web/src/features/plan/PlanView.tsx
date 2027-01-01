@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Button } from "@/components/ui/Button";
+import { RoadmapSection } from "@/features/roadmap/RoadmapSection";
 import { APP_NAME } from "@/lib/app";
 import { searchHref, type PlanInputs } from "@/lib/plan-address";
 import { shortSchool, type PlanData } from "@/lib/plan-model";
@@ -98,6 +99,8 @@ export function PlanView({ plan, inputs }: { plan: PlanData; inputs: PlanInputs 
         >
           Print / save PDF
         </Button>
+
+        <RoadmapSection college={plan.college} list={list} />
 
         <footer className="no-print mt-8 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 text-sm text-neutral-600">
           <p>
